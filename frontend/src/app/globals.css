@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme {
+  --color-parchment: #FAF6EE;
+  --color-cream: #F3EAD8;
+  --color-linen: #E8DAC3;
+  --color-tamarind: #2A1E17;
+  --color-cinnamon: #5C4638;
+  --color-turmeric: #D98A1E;
+  --color-saffron: #E6A43A;
+  --color-carrot: #C8552D;
+  --color-terracotta: #A8401E;
+  --color-curry: #3F6A47;
+  --color-cardamom: #6A805B;
+
+  --font-display: Georgia, "Palatino Linotype", "Book Antiqua", Palatino, serif;
+  --font-sans: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--color-parchment);
+    color: var(--color-tamarind);
+    font-family: var(--font-sans);
+  }
+
+  body {
+    background-color: var(--color-parchment);
+    color: var(--color-tamarind);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+@keyframes gentle-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-rise {
+  animation: gentle-rise 0.65s ease-out both;
+}
+
+.animate-rise-delay-1 {
+  animation: gentle-rise 0.65s ease-out 0.1s both;
+}
+
+.animate-rise-delay-2 {
+  animation: gentle-rise 0.65s ease-out 0.2s both;
+}
