@@ -82,3 +82,30 @@ Because video processing combines lightweight API/orchestration workloads with c
 5. **ECS Fargate** runs FFmpeg, OpenCV, and WhisperX, storing derived audio and keyframes back in **Amazon S3**.
 6. **Strands Agents** orchestrates multimodal AI analysis over the aligned transcript and frames, writing the final structured recipe and visual checkpoint references to **Amazon DynamoDB**.
 7. Frontend retrieves and renders the structured recipe via **Amazon API Gateway**.
+
+---
+
+## 4. Upload CORS & IAM Configuration (Milestone 2C -> Next Milestone)
+
+- **Backend API CORS (`backend/app/main.py`):** Configured via `CORS_ORIGINS` (defaulting to `http://localhost:3000,http://127.0.0.1:3000`) so the Next.js client can call `POST /api/upload/presigned-url`.
+- **S3 Bucket & IAM Alignment:**
+  - Target bucket: `andaaz-se-videos-unique-id-620566329836-ap-south-1-an` in `ap-south-1`.
+  - Backend IAM user (`andaaz-se-backend`) with policy `AndaazSeS3VideoAccess` signs private `PUT` presigned URLs (`ExpiresIn=300`, `signature_version=s3v4`, no `public-read` ACL) under `uploads/{uuid}/{sanitized_filename}`.
+- **Required S3 Bucket CORS for Browser Direct Uploads (Next Milestone):**
+  Before enabling browser-to-S3 `PUT` uploads in the frontend, ensure the S3 bucket CORS rules allow `PUT` requests with `Content-Type` from the frontend origin:
+
+```json
+[
+  {
+    "AllowedHeaders": ["Content-Type"],
+    "AllowedMethods": ["PUT", "HEAD"],
+    "AllowedOrigins": [
+      "http://localhost:3000",
+      "http://127.0.0.1:3000"
+    ],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3000
+  }
+]
+```
+

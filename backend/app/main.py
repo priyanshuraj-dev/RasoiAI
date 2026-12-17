@@ -3,6 +3,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.routers.health import router as health_router
+from app.routers.jobs import router as jobs_router
+from app.routers.upload import router as upload_router
 
 
 def create_app() -> FastAPI:
@@ -22,6 +24,8 @@ def create_app() -> FastAPI:
     )
 
     application.include_router(health_router, prefix=settings.api_prefix)
+    application.include_router(upload_router, prefix=settings.api_prefix)
+    application.include_router(jobs_router, prefix=settings.api_prefix)
     return application
 
 

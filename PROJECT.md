@@ -69,11 +69,46 @@ In future milestones, lightweight API and presigned upload orchestration will ru
 - Documented planned AWS architecture in [docs/aws-architecture.md](./docs/aws-architecture.md).
 - Verified frontend build, backend startup, health endpoint, and frontend-backend CORS communication.
 
+### Milestone 2A — Video Selection and Preview (Completed)
+- Separated video validation and formatting logic into `frontend/src/lib/videoValidation.ts` (format/MIME/extension checks, configurable `NEXT_PUBLIC_MAX_VIDEO_SIZE_MB` defaulting to `500` MB, file size/duration formatting, and browser `<video>` metadata playability probing).
+- Built reusable upload UI components (`frontend/src/components/upload/VideoDropzone.tsx` and `frontend/src/components/upload/VideoPreviewCard.tsx`) and integrated them into `frontend/src/components/UploadShowcase.tsx`.
+- Implemented click-to-browse, drag-and-drop, embedded `<video>` preview via browser `URL.createObjectURL`, duration/size/resolution display, change/remove controls, and guaranteed `URL.revokeObjectURL` cleanup on file change, validation error, or component unmount.
+- Added Node unit tests for validation and formatting in `frontend/src/lib/videoValidation.test.ts`.
+
+**Implementation Decisions (Milestone 2A):**
+- Validated both MIME type and file extension (with an extension fallback when the OS leaves `.mov` `file.type` empty) to reject disguised or unsupported files early.
+- Added an offscreen `<video preload="metadata">` probe before rendering the preview card so corrupt or non-video files fail cleanly with an alert and never leave stale object URLs.
+- Handled WebM containers that report `Infinity` duration on `loadedmetadata` by seeking to resolve duration before failing.
+
+### Milestone 2C — Backend S3 Integration & Presigned URL Generation (Completed)
+- Added `boto3` to `backend/requirements.txt` and extended `backend/app/core/config.py` (`Settings`) and `backend/.env.example` with AWS credentials, region (`ap-south-1`), bucket name, presigned URL expiry (`300s`), and `500 MB` upload size limit.
+- Created reusable `S3Service` in `backend/app/services/s3_service.py` using `boto3` with `s3v4` signatures, UUID-prefixed object keys (`uploads/{uuid}/{sanitized_filename}`), `Content-Type` signing, and no `public-read` ACL.
+- Created request/response validation schemas in `backend/app/schemas/upload.py` and implemented `POST /api/upload/presigned-url` in `backend/app/routers/upload.py`.
+- Added mocked unit and endpoint tests in `backend/tests/test_presigned_upload.py` and documented required S3 bucket CORS configuration in [docs/aws-architecture.md](./docs/aws-architecture.md).
+
+### Milestone 2D — Direct Browser-to-S3 Video Upload (Completed)
+- Extended `frontend/src/lib/videoValidation.ts` to expose canonical MIME types (`video/mp4`, `video/quicktime`, `video/webm`) alongside format labels so presign and S3 `PUT` headers match even when desktop browsers omit `file.type` for `.mov` files.
+- Configured regional `ap-south-1` S3 endpoint (`https://s3.ap-south-1.amazonaws.com`) and virtual-hosted addressing in `backend/app/services/s3_service.py` so presigned URLs target `{bucket}.s3.ap-south-1.amazonaws.com` directly without `307` redirects.
+- Created `frontend/src/lib/s3Upload.ts` implementing `POST /api/upload/presigned-url` requests and direct browser-to-S3 HTTP `PUT` uploads via `XMLHttpRequest` with real upload progress reporting, `AbortController`-backed cancellation, exact `required_headers` forwarding (excluding any ACL header), and expired-URL / CORS / network error handling.
+- Integrated upload states (`preparing`, `uploading`, `success`, `cancelled`, `error`), progress percentage bar, duplicate-upload locking, **Cancel Upload** control, and retained `object_key` state into `frontend/src/components/UploadShowcase.tsx` and `frontend/src/components/upload/VideoPreviewCard.tsx`.
+- Added mocked unit tests for presigned request and XHR direct upload behavior in `frontend/src/lib/s3Upload.test.ts`.
+
+### Milestone 3A — DynamoDB Integration & Video Processing Job Management (Completed)
+- Configured `DYNAMODB_TABLE_NAME=andaaz-se-jobs` in `backend/app/core/config.py` and `backend/.env.example`.
+- Added `S3Service.verify_object_exists` (`HeadObject`) in `backend/app/services/s3_service.py` to confirm uploaded videos actually exist and are non-empty in S3 before registering jobs.
+- Created `DynamoDBService` in `backend/app/services/dynamodb_service.py` using `boto3` (`table.put_item` with `attribute_not_exists(job_id)`, partition-key `table.get_item` without `Scan`, and conditional `table.update_item` status transitions).
+- Created job schemas (`backend/app/schemas/jobs.py`) enforcing `uploads/{uuid}/{sanitized_filename}` object keys, matching extensions, extensible job fields, and strict status transitions (`uploaded`, `queued`, `processing`, `completed`, `failed`), and implemented `POST /api/jobs`, `GET /api/jobs/{job_id}`, and `PATCH /api/jobs/{job_id}/status` in `backend/app/routers/jobs.py`.
+- Created `frontend/src/lib/jobsApi.ts` and updated `frontend/src/components/UploadShowcase.tsx` to register jobs after S3 upload succeeds, display Job ID/status/stage, allow status refresh via `GET /api/jobs/{job_id}`, and preserve `s3_object_key` for retry if job registration fails.
+- Added mocked backend tests (`backend/tests/test_jobs.py`) and frontend tests (`frontend/src/lib/jobsApi.test.ts`).
+
+**Remaining Limitations (After Milestone 3A):**
+- Jobs stop at `status: "uploaded"` / `current_stage: "upload"` because SQS/Lambda/ECS Fargate workers, FFmpeg, OpenCV, WhisperX, and Strands Agents are not yet implemented.
+- End-to-end live AWS integration (real S3 `PutObject`/`HeadObject` + real DynamoDB `andaaz-se-jobs` table calls) requires valid credentials in `backend/.env`, S3 bucket CORS configuration, and IAM policies (`AndaazSeS3VideoAccess` and `AndaazSeDynamoDBJobAccess`).
+
 ---
 
 ## 6. Pending Milestones
 
-- **Milestone 2:** Direct video upload flow (UI integration + backend upload endpoint / S3 presigned URLs).
-- **Milestone 3:** Media preprocessing & timestamped transcription (FFmpeg, OpenCV keyframe extraction, WhisperX Hindi/English/Hinglish transcription).
+- **Milestone 3B / Media & Transcription:** SQS/Lambda/ECS Fargate orchestration, FFmpeg, OpenCV keyframe extraction, and WhisperX Hindi/English/Hinglish transcription.
 - **Milestone 4:** Multimodal speech-to-visual alignment and structured recipe synthesis with Strands Agents.
-- **Milestone 5:** Persistence & AWS cloud deployment (DynamoDB, S3, Lambda, API Gateway, ECS Fargate, Amplify, and Cognito authentication).
+- **Milestone 5:** Full AWS cloud deployment (DynamoDB recipe storage, S3, Lambda, API Gateway, ECS Fargate, Amplify, and Cognito authentication).

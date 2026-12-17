@@ -13,6 +13,26 @@ export function getApiBaseUrl(): string {
   return configured.replace(/\/+$/, "");
 }
 
+export function extractFastApiErrorMessage(body: unknown, fallback: string): string {
+  if (!body || typeof body !== "object") {
+    return fallback;
+  }
+
+  const record = body as { detail?: unknown };
+  if (typeof record.detail === "string" && record.detail.trim()) {
+    return record.detail;
+  }
+
+  if (Array.isArray(record.detail) && record.detail.length > 0) {
+    const first = record.detail[0] as { msg?: unknown } | undefined;
+    if (first && typeof first.msg === "string" && first.msg.trim()) {
+      return first.msg;
+    }
+  }
+
+  return fallback;
+}
+
 export async function fetchBackendHealth(signal?: AbortSignal): Promise<HealthResponse> {
   const response = await fetch(`${getApiBaseUrl()}/api/health`, {
     method: "GET",

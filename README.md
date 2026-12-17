@@ -4,7 +4,7 @@
 
 Andaaz Se is an AI-powered multimodal recipe extraction application that preserves traditional home-cooking knowledge by turning casual Hindi, English, and Hinglish cooking videos into structured, beginner-friendly recipes with visual checkpoints.
 
-> **Current Status:** Milestone 1 (Project Foundation). The landing page UI and FastAPI health-check backend are implemented and independently runnable. Video upload, transcription, AI synthesis, and AWS resource provisioning are planned for upcoming milestones.
+> **Current Status:** Milestone 3A (DynamoDB Job Management). Videos upload directly from the browser to Amazon S3, register persistent processing jobs in DynamoDB (`andaaz-se-jobs`) after `HeadObject` verification, and support status lookup/transitions. Background media processing, transcription, and AI synthesis remain pending.
 
 ---
 
