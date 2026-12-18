@@ -1,41 +1,57 @@
 import { BackendStatusPill } from "./BackendStatusPill";
-import { BrandMark } from "./Icons";
+import { AndaazLogoSvg } from "./winter/WinterIcons";
 
 export function Footer() {
   return (
-    <footer className="border-t border-linen bg-parchment py-12">
-      <div className="mx-auto flex max-w-6xl flex-col gap-8 px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-3">
-            <BrandMark className="h-8 w-8" />
-            <div>
-              <p className="font-[family-name:var(--font-display)] text-lg font-semibold text-tamarind">
+    <footer className="mt-[84px]">
+      <div className="rasoi-shelf w-full" aria-hidden="true" />
+      <div className="mx-auto max-w-[1160px] px-6 pt-[34px] pb-11">
+        <div className="flex flex-wrap items-center justify-between gap-5">
+          <a href="#top" className="flex items-center gap-3 no-underline">
+            <AndaazLogoSvg className="h-11 w-11 shrink-0" />
+            <span>
+              <b className="block font-[family-name:var(--font-display)] text-[24px] leading-[1.1] font-normal text-[#1f3a5f]">
                 Andaaz Se
-              </p>
-              <p className="text-xs text-cinnamon">From memories to recipes.</p>
-            </div>
-          </div>
+              </b>
+              <small className="block text-[13px] leading-[1.2] text-[#5a6f86]">
+                From memories to recipes &middot; Cozy Winter Rasoi
+              </small>
+            </span>
+          </a>
 
-          <div className="flex flex-wrap items-center gap-6 text-sm text-cinnamon">
-            <a href="#upload" className="transition-colors hover:text-carrot">
-              Upload preview
+          <nav aria-label="Footer" className="flex flex-wrap items-center gap-6">
+            <a
+              href="#upload"
+              className="text-[16px] font-medium text-[#1f3a5f] no-underline hover:text-[#d6322e]"
+            >
+              Upload studio
             </a>
-            <a href="#how-it-works" className="transition-colors hover:text-carrot">
+            <a
+              href="#how"
+              className="text-[16px] font-medium text-[#1f3a5f] no-underline hover:text-[#d6322e]"
+            >
               How it works
             </a>
-            <a href="#example-recipe" className="transition-colors hover:text-carrot">
+            <a
+              href="#sample"
+              className="text-[16px] font-medium text-[#1f3a5f] no-underline hover:text-[#d6322e]"
+            >
               Sample recipe
             </a>
-            <a href="#why-andaaz-se" className="transition-colors hover:text-carrot">
+            <a
+              href="#why"
+              className="text-[16px] font-medium text-[#1f3a5f] no-underline hover:text-[#d6322e]"
+            >
               Why Andaaz Se
             </a>
-          </div>
+          </nav>
         </div>
 
-        <div className="flex flex-col items-start justify-between gap-4 border-t border-linen/80 pt-6 sm:flex-row sm:items-center">
-          <p className="text-xs text-cinnamon">
-            Milestone 1 Foundation &middot; Multimodal recipe extraction &amp; AWS pipeline planned.
-          </p>
+        <div className="mt-[22px] flex flex-wrap items-center justify-between gap-4 border-t border-[#bcd7ee] pt-5 text-[14px] text-[#5a6f86]">
+          <span>
+            Andaaz Se &middot; Multimodal recipe extraction from Hindi, English, and Hinglish
+            home-cooking videos.
+          </span>
           <BackendStatusPill />
         </div>
       </div>

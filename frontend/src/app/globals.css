@@ -1,58 +1,173 @@
 @import "tailwindcss";
 
-@theme {
-  --color-parchment: #FAF6EE;
-  --color-cream: #F3EAD8;
-  --color-linen: #E8DAC3;
-  --color-tamarind: #2A1E17;
-  --color-cinnamon: #5C4638;
-  --color-turmeric: #D98A1E;
-  --color-saffron: #E6A43A;
-  --color-carrot: #C8552D;
-  --color-terracotta: #A8401E;
-  --color-curry: #3F6A47;
-  --color-cardamom: #6A805B;
+:root {
+  --snow: #ffffff;
+  --frost: #e6f1fa;
+  --pale: #f4f9fd;
+  --ice: #bcd7ee;
+  --navy: #1f3a5f;
+  --ink: #2d3f55;
+  --mute: #5a6f86;
+  --santa: #d6322e;
+  --carrot: #f08a24;
+  --elaichi: #5b8c5a;
+}
 
-  --font-display: Georgia, "Palatino Linotype", "Book Antiqua", Palatino, serif;
-  --font-sans: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+@theme {
+  --color-parchment: #ffffff;
+  --color-cream: #f4f9fd;
+  --color-linen: #bcd7ee;
+  --color-tamarind: #1f3a5f;
+  --color-cinnamon: #5a6f86;
+  --color-turmeric: #f08a24;
+  --color-saffron: #f08a24;
+  --color-carrot: #d6322e;
+  --color-terracotta: #b82522;
+  --color-curry: #5b8c5a;
+  --color-cardamom: #5b8c5a;
+
+  --color-frost: #e6f1fa;
+  --color-frost-mist: #bcd7ee;
+  --color-winter-slate: #5a6f86;
+  --color-winter-indigo: #1f3a5f;
+  --color-hearth-amber: #f08a24;
+  --color-warm-walnut: #1f3a5f;
+  --color-cedar-grain: #2d3f55;
+
+  --font-display: var(--font-yatra), Georgia, serif;
+  --font-sans: var(--font-hind), "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, Consolas, monospace;
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
-    background-color: var(--color-parchment);
-    color: var(--color-tamarind);
+    scroll-padding-top: 90px;
+    background-color: var(--snow);
+    color: var(--ink);
     font-family: var(--font-sans);
   }
 
   body {
-    background-color: var(--color-parchment);
-    color: var(--color-tamarind);
+    background-color: var(--snow);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+
+  :focus-visible {
+    outline: 3px solid var(--santa);
+    outline-offset: 3px;
+  }
 }
 
-@keyframes gentle-rise {
-  from {
+.rasoi-shelf {
+  height: 12px;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--navy) 0 18px,
+    var(--santa) 18px 36px
+  );
+}
+
+.rasoi-shelf-thin {
+  height: 10px;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--navy) 0 18px,
+    var(--santa) 18px 36px
+  );
+}
+
+@keyframes winter-light-glow {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@keyframes steam-rise {
+  0% {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+  40% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-12px);
   }
 }
 
-.animate-rise {
-  animation: gentle-rise 0.65s ease-out both;
+@keyframes tune-eq {
+  50% {
+    height: 16px;
+  }
 }
 
-.animate-rise-delay-1 {
-  animation: gentle-rise 0.65s ease-out 0.1s both;
+@media (prefers-reduced-motion: no-preference) {
+  .festive-light {
+    animation: winter-light-glow 2.6s ease-in-out infinite;
+  }
+  .festive-light:nth-child(even) {
+    animation-delay: 1.3s;
+  }
+
+  .kadhai-steam path {
+    animation: steam-rise 3s ease-in-out infinite;
+  }
+  .kadhai-steam path:nth-child(2) {
+    animation-delay: 1.2s;
+  }
+
+  .tune-eq-active i {
+    animation: tune-eq 1s ease-in-out infinite;
+  }
+  .tune-eq-active i:nth-child(2) {
+    animation-delay: 0.25s;
+  }
+  .tune-eq-active i:nth-child(3) {
+    animation-delay: 0.5s;
+  }
 }
 
-.animate-rise-delay-2 {
-  animation: gentle-rise 0.65s ease-out 0.2s both;
+.frosted-window {
+  display: none;
+  position: absolute;
+  top: 150px;
+  width: 140px;
+  height: 170px;
+  border: 6px solid var(--ice);
+  border-radius: 18px;
+  background: linear-gradient(var(--frost), #ffffff);
+  pointer-events: none;
+}
+
+.frosted-window::before,
+.frosted-window::after {
+  content: "";
+  position: absolute;
+  background: var(--ice);
+}
+
+.frosted-window::before {
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+}
+
+.frosted-window::after {
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 4px;
+}
+
+@media (min-width: 1500px) {
+  .frosted-window {
+    display: block;
+  }
 }

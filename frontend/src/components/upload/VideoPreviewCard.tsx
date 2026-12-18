@@ -49,8 +49,8 @@ export function VideoPreviewCard({
           onFileDropped(e.dataTransfer.files?.[0]);
         }
       }}
-      className={`relative overflow-hidden rounded-2xl border bg-parchment transition-all ${
-        isDraggingOver ? "border-carrot ring-2 ring-carrot/25" : "border-linen"
+      className={`relative overflow-hidden rounded-[20px] border-2 bg-white transition-all ${
+        isDraggingOver ? "border-[#d6322e] bg-[#fff7f6]" : "border-[#bcd7ee]"
       }`}
     >
       <div className="relative bg-tamarind">

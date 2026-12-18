@@ -33,8 +33,8 @@ export function BackendStatusPill() {
 
   if (status.kind === "checking") {
     return (
-      <span className="inline-flex items-center gap-2 rounded-full border border-linen bg-parchment px-3 py-1 text-xs text-cinnamon">
-        <span className="h-2 w-2 rounded-full bg-turmeric" aria-hidden="true" />
+      <span className="inline-flex items-center gap-2 rounded-full border-2 border-[#bcd7ee] bg-[#f4f9fd] px-3.5 py-0.5 text-[14px] font-semibold text-[#1f3a5f]">
+        <i className="h-[9px] w-[9px] rounded-full bg-[#f08a24]" aria-hidden="true" />
         Checking backend API...
       </span>
     );
@@ -44,17 +44,17 @@ export function BackendStatusPill() {
     return (
       <span
         title={status.message}
-        className="inline-flex items-center gap-2 rounded-full border border-curry/30 bg-curry/10 px-3 py-1 text-xs font-medium text-curry"
+        className="inline-flex items-center gap-2 rounded-full border-2 border-[#b9d3b8] bg-[#eaf3ea] px-3.5 py-0.5 text-[14px] font-semibold text-[#2f5f2e]"
       >
-        <span className="h-2 w-2 rounded-full bg-curry" aria-hidden="true" />
+        <i className="h-[9px] w-[9px] rounded-full bg-[#5b8c5a]" aria-hidden="true" />
         {status.message}
       </span>
     );
   }
 
   return (
-    <span className="inline-flex items-center gap-2 rounded-full border border-linen bg-parchment px-3 py-1 text-xs text-cinnamon">
-      <span className="h-2 w-2 rounded-full bg-cinnamon/45" aria-hidden="true" />
+    <span className="inline-flex items-center gap-2 rounded-full border-2 border-[#bcd7ee] bg-[#f4f9fd] px-3.5 py-0.5 text-[14px] font-semibold text-[#5a6f86]">
+      <i className="h-[9px] w-[9px] rounded-full bg-[#5a6f86]/50" aria-hidden="true" />
       Backend API standby (start FastAPI on :8000 to connect)
     </span>
   );

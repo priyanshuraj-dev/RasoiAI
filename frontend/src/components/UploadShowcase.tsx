@@ -3,9 +3,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   createProcessingJob,
+  fetchJobRecipe,
   fetchProcessingJob,
+  startJobProcessing,
   type JobStatus,
   type ProcessingJob,
+  type StructuredRecipe,
 } from "@/lib/jobsApi";
 import {
   UploadCancelledError,
@@ -23,6 +26,7 @@ import {
   type SelectedVideoPreview,
 } from "@/lib/videoValidation";
 import { AlertCircleIcon, CheckCircleIcon, RefreshIcon } from "./Icons";
+import StructuredRecipeDisplay from "./recipe/StructuredRecipeDisplay";
 import { VideoDropzone } from "./upload/VideoDropzone";
 import { VideoPreviewCard } from "./upload/VideoPreviewCard";
 
@@ -43,6 +47,28 @@ const JOB_STATUS_BADGE_CLASS: Record<JobStatus, string> = {
   completed: "bg-curry/20 text-curry border-curry/30",
   failed: "bg-terracotta/15 text-terracotta border-terracotta/30",
 };
+
+const PIPELINE_STAGES = [
+  { key: "upload", label: "Uploaded" },
+  { key: "preprocessing", label: "Audio Prep" },
+  { key: "transcription", label: "Speech Transcription" },
+  { key: "transcript_correction", label: "Transcript Cleanup" },
+  { key: "frame_extraction", label: "Frame Sampling" },
+  { key: "visual_analysis", label: "Visual Analysis" },
+  { key: "audio_recipe_draft", label: "Audio Draft" },
+  { key: "evidence_fusion", label: "Evidence Fusion" },
+  { key: "recipe_generation", label: "Recipe Synthesis" },
+  { key: "artifact_upload", label: "Saving Artifacts" },
+  { key: "completed", label: "Completed" },
+] as const;
+
+const POLL_INTERVAL_MS = 3000;
+
+function formatStageLabel(stageKey: string): string {
+  const matched = PIPELINE_STAGES.find((stage) => stage.key === stageKey);
+  if (matched) return matched.label;
+  return stageKey.replace(/_/g, " ");
+}
 
 export function UploadShowcase() {
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -68,10 +94,22 @@ export function UploadShowcase() {
   const [jobError, setJobError] = useState<string | null>(null);
   const [isRefreshingJob, setIsRefreshingJob] = useState(false);
 
+  const [dishTitle, setDishTitle] = useState("");
+  const [isStartingPipeline, setIsStartingPipeline] = useState(false);
+  const [pipelineActionError, setPipelineActionError] = useState<string | null>(null);
+  const [recipe, setRecipe] = useState<StructuredRecipe | null>(null);
+  const [isLoadingRecipe, setIsLoadingRecipe] = useState(false);
+  const [recipeError, setRecipeError] = useState<string | null>(null);
+
   const maxSizeMb = getMaxVideoSizeMb();
   const maxSizeBytes = getMaxVideoSizeBytes();
   const isUploading = uploadPhase === "preparing" || uploadPhase === "uploading";
-  const isBusy = isValidating || isUploading || jobState === "registering";
+  const isJobRunning =
+    isStartingPipeline ||
+    createdJob?.status === "queued" ||
+    createdJob?.status === "processing";
+  const isBusy =
+    isValidating || isUploading || jobState === "registering" || isJobRunning;
 
   const revokeActiveUrl = useCallback(() => {
     if (activeUrlRef.current) {
@@ -89,7 +127,121 @@ export function UploadShowcase() {
     setCreatedJob(null);
     setJobError(null);
     setIsRefreshingJob(false);
+    setIsStartingPipeline(false);
+    setPipelineActionError(null);
+    setRecipe(null);
+    setIsLoadingRecipe(false);
+    setRecipeError(null);
   }, []);
+
+  const loadCompletedRecipe = useCallback(
+    async (jobId: string, signal?: AbortSignal) => {
+      setIsLoadingRecipe(true);
+      setRecipeError(null);
+      try {
+        const fetched = await fetchJobRecipe(jobId, { signal });
+        if (signal?.aborted) return;
+        setRecipe(fetched);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
+        }
+        const message =
+          error instanceof Error && error.message
+            ? error.message
+            : "Unable to load the extracted recipe right now.";
+        setRecipeError(message);
+      } finally {
+        if (!signal?.aborted) {
+          setIsLoadingRecipe(false);
+        }
+      }
+    },
+    []
+  );
+
+  const activeJobId = createdJob?.job_id ?? null;
+  const activeJobStatus = createdJob?.status ?? null;
+  const activeRecipeKey = createdJob?.recipe_s3_key ?? null;
+  const loadedRecipeJobId = recipe?.job_id ?? null;
+
+  // Poll job status while processing or queued
+  useEffect(() => {
+    if (
+      !activeJobId ||
+      (activeJobStatus !== "queued" && activeJobStatus !== "processing")
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    let timeoutId: number | null = null;
+    const activeController = new AbortController();
+
+    const schedulePoll = () => {
+      if (cancelled) return;
+      timeoutId = window.setTimeout(async () => {
+        if (cancelled) return;
+        try {
+          const latest = await fetchProcessingJob(activeJobId, {
+            signal: activeController.signal,
+          });
+          if (cancelled) return;
+          setCreatedJob(latest);
+          setJobError(null);
+          if (latest.status === "queued" || latest.status === "processing") {
+            schedulePoll();
+          }
+        } catch (error) {
+          if (
+            cancelled ||
+            (error instanceof DOMException && error.name === "AbortError")
+          ) {
+            return;
+          }
+          const message =
+            error instanceof Error && error.message
+              ? error.message
+              : "Unable to refresh job status.";
+          setJobError(message);
+          schedulePoll();
+        }
+      }, POLL_INTERVAL_MS);
+    };
+
+    schedulePoll();
+
+    return () => {
+      cancelled = true;
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+      }
+      activeController.abort();
+    };
+  }, [activeJobId, activeJobStatus]);
+
+  // Fetch final structured recipe automatically when the job finishes
+  useEffect(() => {
+    if (!activeJobId || activeJobStatus !== "completed") {
+      return;
+    }
+    if (loadedRecipeJobId === activeJobId) {
+      return;
+    }
+
+    const controller = new AbortController();
+    void loadCompletedRecipe(activeJobId, controller.signal);
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    activeJobId,
+    activeJobStatus,
+    activeRecipeKey,
+    loadedRecipeJobId,
+    loadCompletedRecipe,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -324,31 +476,101 @@ export function UploadShowcase() {
     }
   };
 
+  const handleStartPipeline = async () => {
+    if (!createdJob || isStartingPipeline) return;
+    if (createdJob.status !== "uploaded" && createdJob.status !== "queued") {
+      return;
+    }
+
+    setIsStartingPipeline(true);
+    setPipelineActionError(null);
+    setRecipeError(null);
+    setRecipe(null);
+
+    try {
+      const updated = await startJobProcessing(createdJob.job_id, {
+        recipe_title: dishTitle.trim() || null,
+      });
+      setCreatedJob(updated);
+      setJobState("registered");
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : "Unable to start recipe extraction. Please try again.";
+      setPipelineActionError(message);
+    } finally {
+      setIsStartingPipeline(false);
+    }
+  };
+
+  const handleRetryProcessing = async () => {
+    if (
+      !selectedVideo ||
+      !uploadedObjectKey ||
+      isStartingPipeline ||
+      jobRegistrationInProgressRef.current
+    ) {
+      return;
+    }
+
+    setIsStartingPipeline(true);
+    setPipelineActionError(null);
+    setJobError(null);
+    setRecipeError(null);
+    setRecipe(null);
+    setJobState("registering");
+    jobRegistrationInProgressRef.current = true;
+
+    try {
+      // Failed jobs are terminal in DynamoDB; create a fresh job pointing to the preserved S3 upload.
+      const freshJob = await createProcessingJob({
+        filename: selectedVideo.name,
+        s3_object_key: uploadedObjectKey,
+      });
+      setCreatedJob(freshJob);
+      setJobState("registered");
+
+      const startedJob = await startJobProcessing(freshJob.job_id, {
+        recipe_title: dishTitle.trim() || null,
+      });
+      setCreatedJob(startedJob);
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : "Unable to retry recipe extraction right now.";
+      setPipelineActionError(message);
+      setJobState((prev) => (prev === "registering" ? "error" : prev));
+    } finally {
+      jobRegistrationInProgressRef.current = false;
+      setIsStartingPipeline(false);
+    }
+  };
+
   const handleCancelUpload = () => {
     uploadControllerRef.current?.abort();
   };
 
   return (
-    <section id="upload" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
-      <div className="mx-auto max-w-3xl text-center">
-        <p className="text-xs font-semibold uppercase tracking-widest text-carrot">
-          Recipe Studio
-        </p>
-        <h2 className="mt-2 font-[family-name:var(--font-display)] text-3xl font-semibold tracking-tight text-tamarind sm:text-4xl">
-          Drop in a home-cooking video
-        </h2>
-        <p className="mt-3 text-base text-cinnamon">
-          Select the spoken language, preview your cooking clip, and upload it directly to storage.
-        </p>
+    <section id="upload" className="mx-auto max-w-[1160px] px-6 pt-[84px] text-center">
+      <div className="mb-1.5 text-[14px] font-semibold tracking-[0.08em] text-[#d6322e] uppercase">
+        Recipe studio
       </div>
+      <h2 className="font-[family-name:var(--font-display)] text-[clamp(30px,4.4vw,46px)] leading-[1.15] font-normal text-[#1f3a5f]">
+        Drop in a home-cooking video
+      </h2>
+      <p className="mx-auto mt-3 max-w-[60ch] text-[18px] leading-[1.65] text-[#2d3f55]">
+        Select the spoken language, preview your cooking clip, and upload it directly to storage.
+      </p>
 
-      <div className="mx-auto mt-10 max-w-3xl rounded-3xl border border-linen bg-cream/70 p-5 shadow-sm sm:p-8">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-5">
-          <span className="text-sm font-medium text-tamarind">Spoken language in video</span>
+      <div className="mx-auto mt-[30px] max-w-[860px] rounded-[26px] border-[3px] border-[#1f3a5f] bg-[#f4f9fd] p-[26px] text-left">
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-4">
+          <label className="font-semibold text-[#1f3a5f]">Spoken language in video</label>
           <div
             role="group"
             aria-label="Spoken language in video"
-            className="inline-flex rounded-full border border-linen bg-parchment p-1"
+            className="inline-flex overflow-hidden rounded-full border-2 border-[#1f3a5f] bg-white"
           >
             {LANGUAGE_OPTIONS.map((lang) => {
               const active = selectedLanguage === lang;
@@ -356,13 +578,11 @@ export function UploadShowcase() {
                 <button
                   key={lang}
                   type="button"
-                  disabled={isUploading || jobState === "registering"}
+                  disabled={isUploading || jobState === "registering" || isJobRunning}
                   aria-pressed={active}
                   onClick={() => setSelectedLanguage(lang)}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-carrot disabled:cursor-not-allowed disabled:opacity-60 ${
-                    active
-                      ? "bg-tamarind text-parchment"
-                      : "text-cinnamon hover:text-tamarind"
+                  className={`cursor-pointer border-0 px-5 py-1.5 text-[15px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                    active ? "bg-[#1f3a5f] text-white" : "bg-transparent text-[#1f3a5f]"
                   }`}
                 >
                   {lang}
@@ -370,6 +590,22 @@ export function UploadShowcase() {
               );
             })}
           </div>
+        </div>
+
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-4">
+          <label htmlFor="dish-title-input" className="font-semibold text-[#1f3a5f]">
+            Dish name <span className="font-normal text-[#5a6f86]">(optional)</span>
+          </label>
+          <input
+            id="dish-title-input"
+            type="text"
+            maxLength={200}
+            value={dishTitle}
+            disabled={isJobRunning}
+            onChange={(e) => setDishTitle(e.target.value)}
+            placeholder="e.g., Gajar Ka Halwa, Aloo Gobi (leave blank to infer)"
+            className="w-[min(100%,420px)] rounded-[12px] border-2 border-[#bcd7ee] bg-white px-3.5 py-[9px] text-[16px] text-[#2d3f55] placeholder:text-[#5a6f86]/70 disabled:cursor-not-allowed disabled:opacity-60"
+          />
         </div>
 
         <input
@@ -432,7 +668,7 @@ export function UploadShowcase() {
           <div
             role="status"
             aria-live="polite"
-            className="mt-5 rounded-2xl border border-turmeric/35 bg-parchment p-4"
+            className="mt-5 rounded-2xl border border-hearth-amber/40 bg-parchment/85 p-4 backdrop-blur-md"
           >
             <div className="flex items-center justify-between gap-3 text-xs sm:text-sm">
               <span className="font-medium text-tamarind">
@@ -451,13 +687,13 @@ export function UploadShowcase() {
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={uploadProgress.percent}
-              className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-cream"
+              className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-[#e6f1fa]"
             >
               <div
                 className={`h-full rounded-full transition-all duration-200 ${
                   uploadPhase === "preparing"
-                    ? "w-1/4 animate-pulse bg-turmeric"
-                    : "bg-carrot"
+                    ? "w-1/4 animate-pulse bg-[#f08a24]"
+                    : "bg-[#d6322e]"
                 }`}
                 style={
                   uploadPhase === "uploading"
@@ -539,8 +775,8 @@ export function UploadShowcase() {
               </div>
               <div>
                 <dt className="text-cinnamon">Current stage</dt>
-                <dd className="mt-0.5 font-medium capitalize text-tamarind">
-                  {createdJob.current_stage}
+                <dd className="mt-0.5 font-medium text-tamarind">
+                  {formatStageLabel(createdJob.current_stage)}
                 </dd>
               </div>
               <div className="sm:col-span-2">
@@ -556,6 +792,84 @@ export function UploadShowcase() {
                 </dd>
               </div>
             </dl>
+
+            {(createdJob.status === "queued" ||
+              createdJob.status === "processing" ||
+              createdJob.status === "completed") && (() => {
+              const stageIdx = Math.max(
+                0,
+                PIPELINE_STAGES.findIndex((s) => s.key === createdJob.current_stage)
+              );
+              const progressPct =
+                createdJob.status === "completed"
+                  ? 100
+                  : Math.round(((stageIdx + 1) / PIPELINE_STAGES.length) * 100);
+              return (
+                <div className="mt-4 rounded-xl border border-curry/20 bg-parchment p-3.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-tamarind">
+                      {createdJob.status === "completed"
+                        ? "All processing stages completed"
+                        : `Processing: ${formatStageLabel(createdJob.current_stage)}`}
+                    </span>
+                    <span className="font-[family-name:var(--font-mono)] font-semibold text-curry">
+                      {progressPct}%
+                    </span>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label="Pipeline stage progress"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={progressPct}
+                    className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#e6f1fa]"
+                  >
+                    <div
+                      className="h-full rounded-full bg-[#5b8c5a] transition-all duration-300"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {PIPELINE_STAGES.map((stage, idx) => {
+                      const isDone =
+                        createdJob.status === "completed" || idx < stageIdx;
+                      const isCurrent =
+                        createdJob.status !== "completed" && idx === stageIdx;
+                      return (
+                        <span
+                          key={stage.key}
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                            isCurrent
+                              ? "bg-carrot text-parchment"
+                              : isDone
+                                ? "bg-curry/15 text-curry"
+                                : "bg-cream text-cinnamon/70"
+                          }`}
+                        >
+                          {stage.label}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {createdJob.status === "failed" && (
+              <div
+                role="alert"
+                className="mt-4 rounded-xl border border-terracotta/30 bg-carrot/10 p-3.5 text-left"
+              >
+                <p className="text-xs font-semibold text-terracotta">
+                  Processing failed at stage:{" "}
+                  <span className="font-mono">{createdJob.current_stage}</span>
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-tamarind">
+                  {createdJob.error_message ||
+                    "An error occurred during recipe extraction. You can retry without re-uploading your video."}
+                </p>
+              </div>
+            )}
           </div>
         )}
 
@@ -589,6 +903,15 @@ export function UploadShowcase() {
             className="mt-3 rounded-xl border border-terracotta/30 bg-carrot/10 px-3.5 py-2.5 text-xs text-terracotta"
           >
             Status refresh failed: {jobError}
+          </div>
+        )}
+
+        {pipelineActionError && (
+          <div
+            role="alert"
+            className="mt-3 rounded-xl border border-terracotta/30 bg-carrot/10 px-3.5 py-2.5 text-xs text-terracotta"
+          >
+            {pipelineActionError}
           </div>
         )}
 
@@ -627,12 +950,27 @@ export function UploadShowcase() {
           </div>
         )}
 
-        <div className="mt-5 flex flex-col items-start justify-between gap-4 border-t border-linen pt-5 sm:flex-row sm:items-center">
-          <p className="text-xs leading-relaxed text-cinnamon">
-            {jobState === "registered" ? (
+        <div className="mt-[18px] flex flex-wrap items-center justify-between gap-4 border-t-2 border-[#bcd7ee] pt-4 text-[15px] text-[#2d3f55]">
+          <p className="text-[15px] leading-relaxed text-[#2d3f55]">
+            {createdJob?.status === "completed" ? (
               <>
-                <span className="font-semibold text-tamarind">Job registered:</span> Automated
-                transcription and AI recipe extraction will be connected in upcoming milestones.
+                <span className="font-semibold text-tamarind">Recipe ready:</span>{" "}
+                Structured ingredients, steps, checkpoints, and uncertainty notes loaded below.
+              </>
+            ) : createdJob?.status === "failed" ? (
+              <>
+                <span className="font-semibold text-terracotta">Extraction failed:</span>{" "}
+                Your uploaded video is still saved in Amazon S3 &mdash; retry processing without re-uploading.
+              </>
+            ) : isJobRunning ? (
+              <>
+                <span className="font-semibold text-tamarind">Extracting recipe:</span>{" "}
+                Running audio transcription, visual analysis, evidence fusion, and recipe synthesis.
+              </>
+            ) : jobState === "registered" && createdJob ? (
+              <>
+                <span className="font-semibold text-tamarind">Ready to extract:</span>{" "}
+                Start the full AI cooking pipeline on this uploaded video.
               </>
             ) : uploadPhase === "success" && jobState === "error" ? (
               <>
@@ -671,14 +1009,50 @@ export function UploadShowcase() {
               >
                 Retry Job Registration
               </button>
-            ) : uploadPhase === "success" ? (
+            ) : uploadPhase === "success" && createdJob?.status === "failed" ? (
+              <button
+                type="button"
+                disabled={isStartingPipeline}
+                onClick={() => {
+                  void handleRetryProcessing();
+                }}
+                className="rounded-full bg-carrot px-5 py-2.5 text-xs font-semibold text-parchment shadow-sm transition-colors hover:bg-terracotta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-carrot disabled:cursor-wait disabled:opacity-60"
+              >
+                {isStartingPipeline ? "Starting Retry..." : "Retry Processing"}
+              </button>
+            ) : uploadPhase === "success" && createdJob?.status === "completed" ? (
+              <button
+                type="button"
+                disabled={isLoadingRecipe}
+                onClick={() => {
+                  void loadCompletedRecipe(createdJob.job_id);
+                }}
+                className="rounded-full border border-curry/30 bg-curry/15 px-5 py-2.5 text-xs font-semibold text-curry transition-colors hover:bg-curry/25 disabled:cursor-wait disabled:opacity-60"
+              >
+                {isLoadingRecipe ? "Loading Recipe..." : "Reload Recipe"}
+              </button>
+            ) : uploadPhase === "success" && isJobRunning ? (
               <button
                 type="button"
                 disabled
-                title="Recipe extraction will be enabled in an upcoming milestone"
-                className="cursor-not-allowed rounded-full bg-tamarind/40 px-5 py-2.5 text-xs font-semibold text-parchment"
+                className="inline-flex cursor-wait items-center gap-2 rounded-full bg-tamarind/70 px-5 py-2.5 text-xs font-semibold text-parchment"
               >
-                Extract Recipe (Coming Soon)
+                <span
+                  className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-parchment border-t-transparent"
+                  aria-hidden="true"
+                />
+                <span>Extracting Recipe...</span>
+              </button>
+            ) : uploadPhase === "success" && createdJob ? (
+              <button
+                type="button"
+                disabled={isStartingPipeline}
+                onClick={() => {
+                  void handleStartPipeline();
+                }}
+                className="rounded-full bg-carrot px-5 py-2.5 text-xs font-semibold text-parchment shadow-sm transition-colors hover:bg-terracotta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-carrot disabled:cursor-wait disabled:opacity-60"
+              >
+                {isStartingPipeline ? "Starting..." : "Extract Recipe"}
               </button>
             ) : (
               <button
@@ -687,7 +1061,7 @@ export function UploadShowcase() {
                 onClick={() => {
                   void handleStartUpload();
                 }}
-                className="rounded-full bg-carrot px-5 py-2.5 text-xs font-semibold text-parchment shadow-sm transition-colors hover:bg-terracotta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-carrot disabled:cursor-not-allowed disabled:bg-tamarind/35 disabled:shadow-none"
+                className="cursor-pointer rounded-full border-2 border-[#1f3a5f] bg-[#1f3a5f] px-[22px] py-2.5 text-[16px] font-semibold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {uploadPhase === "error" || uploadPhase === "cancelled"
                   ? "Retry Upload"
@@ -697,6 +1071,44 @@ export function UploadShowcase() {
           </div>
         </div>
       </div>
+
+      {isLoadingRecipe && !recipe && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mx-auto mt-6 flex max-w-3xl items-center gap-3 rounded-2xl border border-linen bg-cream/70 px-5 py-4 text-sm text-tamarind"
+        >
+          <span
+            className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-carrot border-t-transparent"
+            aria-hidden="true"
+          />
+          <span>Loading your structured recipe from Amazon S3...</span>
+        </div>
+      )}
+
+      {recipeError && createdJob?.status === "completed" && (
+        <div
+          role="alert"
+          className="mx-auto mt-6 flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-terracotta/30 bg-carrot/10 px-5 py-4 text-xs text-terracotta sm:text-sm"
+        >
+          <span>Unable to load recipe: {recipeError}</span>
+          <button
+            type="button"
+            onClick={() => {
+              void loadCompletedRecipe(createdJob.job_id);
+            }}
+            className="rounded-full bg-carrot px-4 py-1.5 text-xs font-semibold text-parchment hover:bg-terracotta"
+          >
+            Retry Loading Recipe
+          </button>
+        </div>
+      )}
+
+      {recipe && (
+        <div className="mx-auto max-w-4xl">
+          <StructuredRecipeDisplay recipe={recipe} />
+        </div>
+      )}
     </section>
   );
 }

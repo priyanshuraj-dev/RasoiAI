@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createProcessingJob, fetchProcessingJob } from "./jobsApi.ts";
+import {
+  createProcessingJob,
+  fetchJobRecipe,
+  fetchProcessingJob,
+  startJobProcessing,
+} from "./jobsApi.ts";
 import { uploadVideoDirectToS3 } from "./s3Upload.ts";
 
 class MockXmlHttpRequest {
@@ -198,4 +203,137 @@ test("job registration runs only after S3 upload succeeds and preserves object_k
   assert.equal(retriedJob.job_id, "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb");
   assert.equal(callLog.filter((u) => u.endsWith("/api/upload/presigned-url")).length, 2);
   assert.equal(callLog.filter((u) => u.endsWith("/api/jobs")).length, 2);
+});
+
+test("startJobProcessing triggers backend pipeline and handles 409 conflict cleanly", async () => {
+  const requests: Array<{ url: string; method?: string; body?: string }> = [];
+
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input.toString();
+    requests.push({
+      url,
+      method: init?.method,
+      body: typeof init?.body === "string" ? init.body : undefined,
+    });
+
+    if (requests.length === 1) {
+      return new Response(
+        JSON.stringify({
+          job_id: "job-xyz",
+          filename: "dal-tadka.mp4",
+          s3_object_key: "uploads/u1/dal-tadka.mp4",
+          status: "processing",
+          current_stage: "preprocessing",
+          created_at: "2026-12-18T00:00:00Z",
+          updated_at: "2026-12-18T00:01:00Z",
+        }),
+        { status: 202 }
+      );
+    }
+
+    return new Response(
+      JSON.stringify({ detail: "Job cannot start preprocessing from status 'processing'." }),
+      { status: 409 }
+    );
+  };
+
+  const started = await startJobProcessing(
+    "job-xyz",
+    { recipe_title: "  Dal Tadka  " },
+    { fetchFn: mockFetch }
+  );
+
+  assert.equal(started.status, "processing");
+  assert.equal(started.current_stage, "preprocessing");
+  assert.equal(requests[0]?.method, "POST");
+  assert.ok(requests[0]?.url.endsWith("/api/jobs/job-xyz/process"));
+  assert.equal(requests[0]?.body, JSON.stringify({ recipe_title: "Dal Tadka" }));
+
+  await assert.rejects(
+    () => startJobProcessing("job-xyz", undefined, { fetchFn: mockFetch }),
+    /Job cannot start preprocessing from status 'processing'/
+  );
+});
+
+test("fetchJobRecipe retrieves structured recipe or surfaces not-ready errors", async () => {
+  let attempt = 0;
+
+  const mockFetch: typeof fetch = async (input) => {
+    attempt += 1;
+    const url = typeof input === "string" ? input : input.toString();
+    assert.ok(url.endsWith("/api/jobs/job-xyz/recipe"));
+
+    if (attempt === 1) {
+      return new Response(
+        JSON.stringify({ detail: "Structured recipe is not available yet (current status: 'processing')." }),
+        { status: 409 }
+      );
+    }
+
+    return new Response(
+      JSON.stringify({
+        job_id: "job-xyz",
+        recipe_title: "Dal Tadka",
+        description: "Comforting tempered yellow lentils.",
+        preparation_time: null,
+        cooking_time: "20 minutes",
+        servings: "3",
+        ingredients: [
+          {
+            ingredient_id: "ing_1",
+            name: "Toor Dal",
+            original_names: ["तुअर दाल"],
+            forms: [],
+            quantity: 1,
+            unit: "cup",
+            quantity_status: "exact",
+            quantity_provenance: "Spoken segment seg_0",
+            evidence_status: "corroborated",
+            confidence: "high",
+            needs_verification: false,
+            uncertainty_note: null,
+            evidence_refs: [],
+          },
+        ],
+        intermediate_mixtures: [],
+        numbered_instructions: [
+          {
+            step_number: 1,
+            instruction: "Rinse and pressure cook the lentils until soft.",
+            stage: "cooking",
+            timestamp_start: 2,
+            timestamp_end: 14,
+            timestamp_precision: "segment_level",
+            timestamp_note: "Audio segment range",
+            ingredients_used: ["Toor Dal"],
+            intermediate_mixtures_used: [],
+            consolidated_event_ids: ["evt_1"],
+            evidence_status: "audio_only",
+            confidence: "high",
+            needs_verification: false,
+            evidence_refs: [],
+          },
+        ],
+        visual_checkpoints: [],
+        substitutions: [],
+        missing_information: ["Exact water volume was not stated."],
+        uncertainty_notes: [],
+        verification_status: "partially_verified",
+        source_coverage_note: "Full audio and visual frames processed.",
+        model_used: "gemini-3-flash-preview",
+      }),
+      { status: 200 }
+    );
+  };
+
+  await assert.rejects(
+    () => fetchJobRecipe("job-xyz", { fetchFn: mockFetch }),
+    /Structured recipe is not available yet/
+  );
+
+  const recipe = await fetchJobRecipe("job-xyz", { fetchFn: mockFetch });
+  assert.equal(recipe.recipe_title, "Dal Tadka");
+  assert.equal(recipe.ingredients.length, 1);
+  assert.equal(recipe.numbered_instructions[0]?.step_number, 1);
+  assert.equal(recipe.missing_information.length, 1);
 });

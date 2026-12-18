@@ -1,94 +1,137 @@
-import {
-  FramesIcon,
-  RecipeBookIcon,
-  SparkAlignIcon,
-  WaveformIcon,
-} from "./Icons";
-
-const PIPELINE_STEPS = [
-  {
-    number: "01",
-    title: "Timestamped speech transcripts",
-    description:
-      "Captures natural Hindi, English, and Hinglish narration with timestamps — preserving colloquial terms like tadka, bhuno, and andaaz se.",
-    icon: WaveformIcon,
-    accentClass: "bg-turmeric/15 text-turmeric",
-  },
-  {
-    number: "02",
-    title: "Key cooking frame extraction",
-    description:
-      "Identifies meaningful visual transitions in the pan — oil shimmering, spices crackling, batter consistency, and caramelization.",
-    icon: FramesIcon,
-    accentClass: "bg-carrot/15 text-carrot",
-  },
-  {
-    number: "03",
-    title: "Speech-to-visual alignment",
-    description:
-      "Matches every spoken instruction with the exact visual moment it describes, using multimodal understanding instead of audio alone.",
-    icon: SparkAlignIcon,
-    accentClass: "bg-curry/15 text-curry",
-  },
-  {
-    number: "04",
-    title: "Structured recipe & checkpoints",
-    description:
-      "Generates clear ingredient proportions, step-by-step instructions, and visual checkpoints so beginners know exactly what done looks like.",
-    icon: RecipeBookIcon,
-    accentClass: "bg-terracotta/15 text-terracotta",
-  },
-];
+"use client";
 
 export function HowItWorks() {
   return (
-    <section
-      id="how-it-works"
-      className="border-y border-linen/80 bg-cream/55 py-16 lg:py-20"
-    >
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <div className="max-w-2xl">
-          <p className="text-xs font-semibold uppercase tracking-widest text-carrot">
-            How It Works
-          </p>
-          <h2 className="mt-2 font-[family-name:var(--font-display)] text-3xl font-semibold tracking-tight text-tamarind sm:text-4xl">
-            From spoken kitchen intuition to repeatable steps
-          </h2>
-          <p className="mt-3 text-base text-cinnamon">
-            Home cooks rarely pause to measure on camera. Andaaz Se combines what is said with
-            what is happening on the stove.
-          </p>
-        </div>
+    <section id="how" className="mx-auto max-w-[1160px] px-6 pt-[84px]">
+      <div className="mb-1.5 text-[14px] font-semibold tracking-[0.08em] text-[#d6322e] uppercase">
+        How it works
+      </div>
+      <h2 className="font-[family-name:var(--font-display)] text-[clamp(30px,4.4vw,46px)] leading-[1.15] font-normal text-[#1f3a5f]">
+        From spoken kitchen intuition to repeatable steps
+      </h2>
+      <p className="mt-3 max-w-[60ch] text-[18px] leading-[1.65] text-[#2d3f55]">
+        Home cooks rarely pause to measure on camera. Andaaz Se combines what is said with what is
+        happening on the stove.
+      </p>
 
-        <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {PIPELINE_STEPS.map((step) => {
-            const Icon = step.icon;
-            return (
-              <article
-                key={step.number}
-                className="flex flex-col rounded-2xl border border-linen bg-parchment p-6 transition-transform duration-200 hover:-translate-y-0.5"
+      <div className="mt-[34px] grid grid-cols-1 gap-[18px] sm:grid-cols-2 lg:grid-cols-4">
+        <article className="rounded-[20px] border-2 border-[#bcd7ee] bg-white p-5">
+          <div className="mb-3.5 flex items-center justify-between">
+            <span className="grid h-[46px] w-[46px] place-items-center rounded-[14px] bg-[#fff4e6]">
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#c4600a"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
               >
-                <div className="flex items-center justify-between">
-                  <div
-                    className={`flex h-11 w-11 items-center justify-center rounded-xl ${step.accentClass}`}
-                  >
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <span className="font-[family-name:var(--font-mono)] text-xs font-medium text-cinnamon">
-                    {step.number}
-                  </span>
-                </div>
+                <path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" />
+              </svg>
+            </span>
+            <span className="font-[family-name:var(--font-mono)] text-[13px] text-[#5a6f86]">
+              01
+            </span>
+          </div>
+          <h3 className="mb-2 font-[family-name:var(--font-display)] text-[21px] leading-[1.25] font-normal text-[#1f3a5f]">
+            Timestamped speech transcripts
+          </h3>
+          <p className="text-[16px] leading-[1.55] text-[#2d3f55]">
+            Captures natural Hindi, English, and Hinglish narration with timestamps, keeping
+            colloquial terms like tadka, bhuno, and andaaz se.
+          </p>
+        </article>
 
-                <h3 className="mt-5 font-[family-name:var(--font-display)] text-lg font-semibold text-tamarind">
-                  {step.title}
-                </h3>
-                <p className="mt-2.5 text-sm leading-relaxed text-cinnamon">
-                  {step.description}
-                </p>
-              </article>
-            );
-          })}
-        </div>
+        <article className="rounded-[20px] border-2 border-[#bcd7ee] bg-white p-5">
+          <div className="mb-3.5 flex items-center justify-between">
+            <span className="grid h-[46px] w-[46px] place-items-center rounded-[14px] bg-[#fdeceb]">
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#d6322e"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="5" width="18" height="14" rx="3" />
+                <path d="M8 5v14M16 5v14M3 12h18" />
+              </svg>
+            </span>
+            <span className="font-[family-name:var(--font-mono)] text-[13px] text-[#5a6f86]">
+              02
+            </span>
+          </div>
+          <h3 className="mb-2 font-[family-name:var(--font-display)] text-[21px] leading-[1.25] font-normal text-[#1f3a5f]">
+            Key cooking frame extraction
+          </h3>
+          <p className="text-[16px] leading-[1.55] text-[#2d3f55]">
+            Finds meaningful visual changes in the pan: ghee shimmering, spices crackling, carrots
+            turning glossy, and the halwa leaving the sides.
+          </p>
+        </article>
+
+        <article className="rounded-[20px] border-2 border-[#bcd7ee] bg-white p-5">
+          <div className="mb-3.5 flex items-center justify-between">
+            <span className="grid h-[46px] w-[46px] place-items-center rounded-[14px] bg-[#eaf3ea]">
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#5b8c5a"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="M4 7h10M4 17h10M18 7h2M18 17h2M14 7l4 10" />
+              </svg>
+            </span>
+            <span className="font-[family-name:var(--font-mono)] text-[13px] text-[#5a6f86]">
+              03
+            </span>
+          </div>
+          <h3 className="mb-2 font-[family-name:var(--font-display)] text-[21px] leading-[1.25] font-normal text-[#1f3a5f]">
+            Speech-to-visual alignment
+          </h3>
+          <p className="text-[16px] leading-[1.55] text-[#2d3f55]">
+            Matches every spoken instruction with the exact moment on screen that it describes,
+            using video and audio together.
+          </p>
+        </article>
+
+        <article className="rounded-[20px] border-2 border-[#bcd7ee] bg-white p-5">
+          <div className="mb-3.5 flex items-center justify-between">
+            <span className="grid h-[46px] w-[46px] place-items-center rounded-[14px] bg-[#e6f1fa]">
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#1f3a5f"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <rect x="5" y="3" width="14" height="18" rx="3" />
+                <path d="M9 8h6M9 12h6M9 16h3" />
+              </svg>
+            </span>
+            <span className="font-[family-name:var(--font-mono)] text-[13px] text-[#5a6f86]">
+              04
+            </span>
+          </div>
+          <h3 className="mb-2 font-[family-name:var(--font-display)] text-[21px] leading-[1.25] font-normal text-[#1f3a5f]">
+            Structured recipe &amp; checkpoints
+          </h3>
+          <p className="text-[16px] leading-[1.55] text-[#2d3f55]">
+            Generates clear ingredient quantities, step-by-step instructions, and visual checkpoints
+            so beginners know what done looks like.
+          </p>
+        </article>
       </div>
     </section>
   );

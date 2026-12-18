@@ -10,6 +10,7 @@
     "test": "node --experimental-strip-types --test src/lib/videoValidation.test.ts src/lib/s3Upload.test.ts src/lib/jobsApi.test.ts"
   },
   "dependencies": {
+    "framer-motion": "^15.0.3",
     "next": "^15.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
