@@ -1,4 +1,11 @@
-import { extractFastApiErrorMessage, getApiBaseUrl } from "./api.ts";
+import {
+  buildFastApiHttpError,
+  getApiBaseUrl,
+} from "./api.ts";
+import {
+  resolveAccessToken,
+  type CognitoTokenProvider,
+} from "./authToken.ts";
 
 export interface PresignedUrlRequestPayload {
   filename: string;
@@ -48,9 +55,19 @@ export async function requestPresignedUploadUrl(
   options?: {
     signal?: AbortSignal;
     fetchFn?: typeof fetch;
+    getToken?: CognitoTokenProvider;
   }
 ): Promise<PresignedUrlResponsePayload> {
+  if (options?.signal?.aborted) {
+    throw new UploadCancelledError();
+  }
+
   const fetchImpl = options?.fetchFn ?? fetch;
+  const accessToken = await resolveAccessToken(options?.getToken);
+
+  if (options?.signal?.aborted) {
+    throw new UploadCancelledError();
+  }
 
   let response: Response;
   try {
@@ -59,6 +76,7 @@ export async function requestPresignedUploadUrl(
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
+        Authorization: `Bearer ${accessToken}`,
       },
       body: JSON.stringify(payload),
       signal: options?.signal,
@@ -84,7 +102,7 @@ export async function requestPresignedUploadUrl(
     }
 
     const fallback = `Unable to prepare video upload (HTTP ${response.status}).`;
-    throw new Error(extractFastApiErrorMessage(parsedBody, fallback));
+    throw buildFastApiHttpError(response.status, parsedBody, fallback);
   }
 
   const data = (await response.json()) as PresignedUrlResponsePayload;
@@ -199,7 +217,10 @@ export function uploadFileWithPresignedPut(params: {
     xhr.open("PUT", uploadUrl, true);
 
     for (const [headerName, headerValue] of Object.entries(requiredHeaders)) {
-      if (headerName.toLowerCase() === "x-amz-acl") continue;
+      const normalizedHeader = headerName.toLowerCase();
+      if (normalizedHeader === "x-amz-acl" || normalizedHeader === "authorization") {
+        continue;
+      }
       xhr.setRequestHeader(headerName, headerValue);
     }
 
@@ -221,6 +242,7 @@ export async function uploadVideoDirectToS3(params: {
   onProgress?: (progress: UploadProgressInfo) => void;
   fetchFn?: typeof fetch;
   createXhr?: () => XMLHttpRequest;
+  getToken?: CognitoTokenProvider;
 }): Promise<DirectS3UploadResult> {
   const {
     file,
@@ -231,6 +253,7 @@ export async function uploadVideoDirectToS3(params: {
     onProgress,
     fetchFn,
     createXhr,
+    getToken,
   } = params;
 
   onPhaseChange?.("preparing");
@@ -240,7 +263,7 @@ export async function uploadVideoDirectToS3(params: {
       content_type: contentType,
       file_size: file.size,
     },
-    { signal, fetchFn }
+    { signal, fetchFn, getToken }
   );
 
   onPhaseChange?.("uploading");

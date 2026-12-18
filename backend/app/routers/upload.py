@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.core.auth import AuthenticatedUser, get_current_user
 from app.schemas.upload import PresignedUrlRequest, PresignedUrlResponse
 from app.services.s3_service import (
     S3ConfigurationError,
@@ -14,6 +15,7 @@ router = APIRouter(prefix="/upload", tags=["upload"])
 @router.post("/presigned-url", response_model=PresignedUrlResponse)
 def create_presigned_upload_url(
     payload: PresignedUrlRequest,
+    _current_user: AuthenticatedUser = Depends(get_current_user),
     s3_service: S3Service = Depends(get_s3_service),
 ) -> PresignedUrlResponse:
     """Validate video metadata and issue a short-lived S3 presigned PUT URL."""

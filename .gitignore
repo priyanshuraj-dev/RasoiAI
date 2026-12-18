@@ -15,11 +15,13 @@ __pycache__/
 *.so
 .Python
 .venv/
+.venv-*/
 venv/
 ENV/
 env/
 .pytest_cache/
 .ruff_cache/
+backend/.venv-whisper/
 
 # Next.js / Frontend
 frontend/.next/
@@ -30,6 +32,8 @@ frontend/next-env.d.ts
 
 # Environment variables & secrets
 .env
+.env.*
+!.env.example
 .env.local
 .env.development.local
 .env.test.local
@@ -50,3 +54,6 @@ infrastructure/.terraform/
 infrastructure/*.tfstate
 infrastructure/*.tfstate.*
 infrastructure/cdk.out/
+
+# Generated pipeline outputs
+backend/scripts/output/

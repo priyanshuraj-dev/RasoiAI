@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { AuthenticationRequiredError } from "./authToken.ts";
 import {
   createProcessingJob,
   fetchJobRecipe,
@@ -7,6 +8,8 @@ import {
   startJobProcessing,
 } from "./jobsApi.ts";
 import { uploadVideoDirectToS3 } from "./s3Upload.ts";
+
+const mockTokenProvider = async () => "mock-cognito-access-token";
 
 class MockXmlHttpRequest {
   headers: Record<string, string> = {};
@@ -63,21 +66,29 @@ test("createProcessingJob sends filename and s3_object_key and returns saved job
       filename: "gajar-halwa.mp4",
       s3_object_key: "uploads/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/gajar-halwa.mp4",
     },
-    { fetchFn: mockFetch }
+    { fetchFn: mockFetch, getToken: mockTokenProvider }
   );
 
   assert.equal(capturedUrl, "http://localhost:8000/api/jobs");
   assert.equal(capturedInit?.method, "POST");
+  assert.equal(
+    (capturedInit?.headers as Record<string, string>)?.Authorization,
+    "Bearer mock-cognito-access-token"
+  );
   assert.equal(job.job_id, "11111111-2222-3333-4444-555555555555");
   assert.equal(job.status, "uploaded");
   assert.equal(job.current_stage, "upload");
 });
 
 test("fetchProcessingJob retrieves job status by job_id and handles 404", async () => {
-  const okFetch: typeof fetch = async (input) => {
+  const okFetch: typeof fetch = async (input, init) => {
     assert.equal(
       String(input),
       "http://localhost:8000/api/jobs/11111111-2222-3333-4444-555555555555"
+    );
+    assert.equal(
+      (init?.headers as Record<string, string>)?.Authorization,
+      "Bearer mock-cognito-access-token"
     );
     return new Response(
       JSON.stringify({
@@ -95,6 +106,7 @@ test("fetchProcessingJob retrieves job status by job_id and handles 404", async 
 
   const job = await fetchProcessingJob("11111111-2222-3333-4444-555555555555", {
     fetchFn: okFetch,
+    getToken: mockTokenProvider,
   });
   assert.equal(job.status, "queued");
 
@@ -108,6 +120,7 @@ test("fetchProcessingJob retrieves job status by job_id and handles 404", async 
     () =>
       fetchProcessingJob("00000000-0000-0000-0000-000000000000", {
         fetchFn: notFoundFetch,
+        getToken: mockTokenProvider,
       }),
     /Processing job was not found/
   );
@@ -163,6 +176,7 @@ test("job registration runs only after S3 upload succeeds and preserves object_k
     filename: "halwa.mp4",
     contentType: "video/mp4",
     fetchFn: mockFetch,
+    getToken: mockTokenProvider,
     createXhr: () => failingXhr as unknown as XMLHttpRequest,
   });
   await new Promise((r) => setTimeout(r, 10));
@@ -177,6 +191,7 @@ test("job registration runs only after S3 upload succeeds and preserves object_k
     filename: "halwa.mp4",
     contentType: "video/mp4",
     fetchFn: mockFetch,
+    getToken: mockTokenProvider,
     createXhr: () => okXhr as unknown as XMLHttpRequest,
   });
   await new Promise((r) => setTimeout(r, 10));
@@ -191,14 +206,14 @@ test("job registration runs only after S3 upload succeeds and preserves object_k
     () =>
       createProcessingJob(
         { filename: "halwa.mp4", s3_object_key: uploadResult.objectKey },
-        { fetchFn: mockFetch }
+        { fetchFn: mockFetch, getToken: mockTokenProvider }
       ),
     /Unable to create the processing job/
   );
 
   const retriedJob = await createProcessingJob(
     { filename: "halwa.mp4", s3_object_key: uploadResult.objectKey },
-    { fetchFn: mockFetch }
+    { fetchFn: mockFetch, getToken: mockTokenProvider }
   );
   assert.equal(retriedJob.job_id, "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb");
   assert.equal(callLog.filter((u) => u.endsWith("/api/upload/presigned-url")).length, 2);
@@ -206,7 +221,7 @@ test("job registration runs only after S3 upload succeeds and preserves object_k
 });
 
 test("startJobProcessing triggers backend pipeline and handles 409 conflict cleanly", async () => {
-  const requests: Array<{ url: string; method?: string; body?: string }> = [];
+  const requests: Array<{ url: string; method?: string; body?: string; auth?: string }> = [];
 
   const mockFetch: typeof fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input.toString();
@@ -214,6 +229,7 @@ test("startJobProcessing triggers backend pipeline and handles 409 conflict clea
       url,
       method: init?.method,
       body: typeof init?.body === "string" ? init.body : undefined,
+      auth: (init?.headers as Record<string, string>)?.Authorization,
     });
 
     if (requests.length === 1) {
@@ -240,17 +256,22 @@ test("startJobProcessing triggers backend pipeline and handles 409 conflict clea
   const started = await startJobProcessing(
     "job-xyz",
     { recipe_title: "  Dal Tadka  " },
-    { fetchFn: mockFetch }
+    { fetchFn: mockFetch, getToken: mockTokenProvider }
   );
 
   assert.equal(started.status, "processing");
   assert.equal(started.current_stage, "preprocessing");
   assert.equal(requests[0]?.method, "POST");
+  assert.equal(requests[0]?.auth, "Bearer mock-cognito-access-token");
   assert.ok(requests[0]?.url.endsWith("/api/jobs/job-xyz/process"));
   assert.equal(requests[0]?.body, JSON.stringify({ recipe_title: "Dal Tadka" }));
 
   await assert.rejects(
-    () => startJobProcessing("job-xyz", undefined, { fetchFn: mockFetch }),
+    () =>
+      startJobProcessing("job-xyz", undefined, {
+        fetchFn: mockFetch,
+        getToken: mockTokenProvider,
+      }),
     /Job cannot start preprocessing from status 'processing'/
   );
 });
@@ -258,10 +279,14 @@ test("startJobProcessing triggers backend pipeline and handles 409 conflict clea
 test("fetchJobRecipe retrieves structured recipe or surfaces not-ready errors", async () => {
   let attempt = 0;
 
-  const mockFetch: typeof fetch = async (input) => {
+  const mockFetch: typeof fetch = async (input, init) => {
     attempt += 1;
     const url = typeof input === "string" ? input : input.toString();
     assert.ok(url.endsWith("/api/jobs/job-xyz/recipe"));
+    assert.equal(
+      (init?.headers as Record<string, string>)?.Authorization,
+      "Bearer mock-cognito-access-token"
+    );
 
     if (attempt === 1) {
       return new Response(
@@ -327,13 +352,67 @@ test("fetchJobRecipe retrieves structured recipe or surfaces not-ready errors", 
   };
 
   await assert.rejects(
-    () => fetchJobRecipe("job-xyz", { fetchFn: mockFetch }),
+    () =>
+      fetchJobRecipe("job-xyz", {
+        fetchFn: mockFetch,
+        getToken: mockTokenProvider,
+      }),
     /Structured recipe is not available yet/
   );
 
-  const recipe = await fetchJobRecipe("job-xyz", { fetchFn: mockFetch });
+  const recipe = await fetchJobRecipe("job-xyz", {
+    fetchFn: mockFetch,
+    getToken: mockTokenProvider,
+  });
   assert.equal(recipe.recipe_title, "Dal Tadka");
   assert.equal(recipe.ingredients.length, 1);
   assert.equal(recipe.numbered_instructions[0]?.step_number, 1);
   assert.equal(recipe.missing_information.length, 1);
+});
+
+test("jobsApi endpoints raise AuthenticationRequiredError on HTTP 401", async () => {
+  const unauthFetch: typeof fetch = async () =>
+    new Response(JSON.stringify({ detail: "Authentication credentials were missing or malformed." }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+
+  await assert.rejects(
+    () =>
+      createProcessingJob(
+        {
+          filename: "halwa.mp4",
+          s3_object_key: "uploads/123e4567-e89b-12d3-a456-426614174000/halwa.mp4",
+        },
+        { fetchFn: unauthFetch, getToken: mockTokenProvider }
+      ),
+    AuthenticationRequiredError
+  );
+
+  await assert.rejects(
+    () =>
+      fetchProcessingJob("job-xyz", {
+        fetchFn: unauthFetch,
+        getToken: mockTokenProvider,
+      }),
+    AuthenticationRequiredError
+  );
+
+  await assert.rejects(
+    () =>
+      startJobProcessing("job-xyz", undefined, {
+        fetchFn: unauthFetch,
+        getToken: mockTokenProvider,
+      }),
+    AuthenticationRequiredError
+  );
+
+  await assert.rejects(
+    () =>
+      fetchJobRecipe("job-xyz", {
+        fetchFn: unauthFetch,
+        getToken: mockTokenProvider,
+      }),
+    AuthenticationRequiredError
+  );
 });

@@ -1,4 +1,11 @@
-import { extractFastApiErrorMessage, getApiBaseUrl } from "./api.ts";
+import {
+  buildFastApiHttpError,
+  getApiBaseUrl,
+} from "./api.ts";
+import {
+  resolveAccessToken,
+  type CognitoTokenProvider,
+} from "./authToken.ts";
 
 export type JobStatus =
   | "uploaded"
@@ -172,9 +179,14 @@ export interface StructuredRecipe {
 export async function startJobProcessing(
   jobId: string,
   payload?: ProcessJobRequest,
-  options?: { signal?: AbortSignal; fetchFn?: typeof fetch }
+  options?: {
+    signal?: AbortSignal;
+    fetchFn?: typeof fetch;
+    getToken?: CognitoTokenProvider;
+  }
 ): Promise<ProcessingJob> {
   const fetchImpl = options?.fetchFn ?? fetch;
+  const accessToken = await resolveAccessToken(options?.getToken);
   const cleanedTitle = payload?.recipe_title?.trim() ?? "";
   const requestBody: ProcessJobRequest = cleanedTitle
     ? { recipe_title: cleanedTitle }
@@ -186,6 +198,8 @@ export async function startJobProcessing(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Accept: "application/json",
+        Authorization: `Bearer ${accessToken}`,
       },
       body: JSON.stringify(requestBody),
       signal: options?.signal,
@@ -200,11 +214,10 @@ export async function startJobProcessing(
   }
 
   if (!response.ok) {
-    throw new Error(
-      extractFastApiErrorMessage(
-        body,
-        "Unable to start recipe extraction right now. Please try again."
-      )
+    throw buildFastApiHttpError(
+      response.status,
+      body,
+      "Unable to start recipe extraction right now. Please try again."
     );
   }
 
@@ -213,13 +226,22 @@ export async function startJobProcessing(
 
 export async function fetchJobRecipe(
   jobId: string,
-  options?: { signal?: AbortSignal; fetchFn?: typeof fetch }
+  options?: {
+    signal?: AbortSignal;
+    fetchFn?: typeof fetch;
+    getToken?: CognitoTokenProvider;
+  }
 ): Promise<StructuredRecipe> {
   const fetchImpl = options?.fetchFn ?? fetch;
+  const accessToken = await resolveAccessToken(options?.getToken);
   const response = await fetchImpl(
     `${getApiBaseUrl()}/api/jobs/${encodeURIComponent(jobId)}/recipe`,
     {
       method: "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
       signal: options?.signal,
     }
   );
@@ -232,11 +254,10 @@ export async function fetchJobRecipe(
   }
 
   if (!response.ok) {
-    throw new Error(
-      extractFastApiErrorMessage(
-        body,
-        "Unable to load the extracted recipe right now."
-      )
+    throw buildFastApiHttpError(
+      response.status,
+      body,
+      "Unable to load the extracted recipe right now."
     );
   }
 
@@ -253,9 +274,11 @@ export async function createProcessingJob(
   options?: {
     signal?: AbortSignal;
     fetchFn?: typeof fetch;
+    getToken?: CognitoTokenProvider;
   }
 ): Promise<ProcessingJob> {
   const fetchImpl = options?.fetchFn ?? fetch;
+  const accessToken = await resolveAccessToken(options?.getToken);
 
   let response: Response;
   try {
@@ -264,6 +287,7 @@ export async function createProcessingJob(
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
+        Authorization: `Bearer ${accessToken}`,
       },
       body: JSON.stringify(payload),
       signal: options?.signal,
@@ -285,11 +309,10 @@ export async function createProcessingJob(
       parsedBody = null;
     }
 
-    throw new Error(
-      extractFastApiErrorMessage(
-        parsedBody,
-        `Unable to register processing job (HTTP ${response.status}).`
-      )
+    throw buildFastApiHttpError(
+      response.status,
+      parsedBody,
+      `Unable to register processing job (HTTP ${response.status}).`
     );
   }
 
@@ -305,9 +328,11 @@ export async function fetchProcessingJob(
   options?: {
     signal?: AbortSignal;
     fetchFn?: typeof fetch;
+    getToken?: CognitoTokenProvider;
   }
 ): Promise<ProcessingJob> {
   const fetchImpl = options?.fetchFn ?? fetch;
+  const accessToken = await resolveAccessToken(options?.getToken);
 
   let response: Response;
   try {
@@ -317,6 +342,7 @@ export async function fetchProcessingJob(
         method: "GET",
         headers: {
           Accept: "application/json",
+          Authorization: `Bearer ${accessToken}`,
         },
         signal: options?.signal,
       }
@@ -338,11 +364,10 @@ export async function fetchProcessingJob(
       parsedBody = null;
     }
 
-    throw new Error(
-      extractFastApiErrorMessage(
-        parsedBody,
-        `Unable to retrieve job status (HTTP ${response.status}).`
-      )
+    throw buildFastApiHttpError(
+      response.status,
+      parsedBody,
+      `Unable to retrieve job status (HTTP ${response.status}).`
     );
   }
 

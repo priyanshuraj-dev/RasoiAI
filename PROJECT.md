@@ -101,14 +101,20 @@ In future milestones, lightweight API and presigned upload orchestration will ru
 - Created `frontend/src/lib/jobsApi.ts` and updated `frontend/src/components/UploadShowcase.tsx` to register jobs after S3 upload succeeds, display Job ID/status/stage, allow status refresh via `GET /api/jobs/{job_id}`, and preserve `s3_object_key` for retry if job registration fails.
 - Added mocked backend tests (`backend/tests/test_jobs.py`) and frontend tests (`frontend/src/lib/jobsApi.test.ts`).
 
-**Remaining Limitations (After Milestone 3A):**
-- Jobs stop at `status: "uploaded"` / `current_stage: "upload"` because SQS/Lambda/ECS Fargate workers, FFmpeg, OpenCV, WhisperX, and Strands Agents are not yet implemented.
-- End-to-end live AWS integration (real S3 `PutObject`/`HeadObject` + real DynamoDB `andaaz-se-jobs` table calls) requires valid credentials in `backend/.env`, S3 bucket CORS configuration, and IAM policies (`AndaazSeS3VideoAccess` and `AndaazSeDynamoDBJobAccess`).
+### Milestone 4A — S3 Video Download & FFmpeg Audio Extraction (Completed)
+- Extended `backend/app/services/s3_service.py` with `download_file`, `upload_file`, and `upload_json` helpers for temporary-file S3 transfers without exposing credentials or public-read ACLs.
+- Extended `backend/app/services/dynamodb_service.py` and `backend/app/schemas/jobs.py` with conditional preprocessing lifecycle methods (`begin_preprocessing`, `complete_preprocessing`, `fail_preprocessing`), `VideoMetadata`, and `Decimal` conversion for DynamoDB numeric fields.
+- Created `backend/app/services/preprocessing_service.py` (`PreprocessingService`) using `tempfile.TemporaryDirectory`, `ffprobe` stream inspection, `ffmpeg` mono 16 kHz `pcm_s16le` WAV extraction, empty-audio/no-audio-stream validation, and S3 uploads to `processed/{job_id}/audio.wav` and `processed/{job_id}/metadata.json`.
+- Added local CLI entry point (`backend/app/cli/preprocess.py`) and development-only `POST /api/jobs/{job_id}/preprocess` endpoint in `backend/app/routers/jobs.py`.
+- Verified with 26 mocked/unit tests (`backend/tests/test_preprocessing.py`) and live AWS integration testing against cooking-video job `683c8169-a4b1-4d47-b43a-b3a7d0856ffb`.
+
+**Remaining Limitations (After Milestone 4A):**
+- Audio transcription (WhisperX), keyframe extraction (OpenCV), and AI recipe synthesis (Strands Agents) are not yet implemented; processed jobs remain at `status: "processing"`, `current_stage: "preprocessing"`.
+- Preprocessing currently runs synchronously via CLI or the development-only endpoint rather than asynchronous SQS/ECS Fargate workers.
 
 ---
 
 ## 6. Pending Milestones
 
-- **Milestone 3B / Media & Transcription:** SQS/Lambda/ECS Fargate orchestration, FFmpeg, OpenCV keyframe extraction, and WhisperX Hindi/English/Hinglish transcription.
-- **Milestone 4:** Multimodal speech-to-visual alignment and structured recipe synthesis with Strands Agents.
-- **Milestone 5:** Full AWS cloud deployment (DynamoDB recipe storage, S3, Lambda, API Gateway, ECS Fargate, Amplify, and Cognito authentication).
+- **Milestone 4B:** WhisperX timestamped transcription (Hindi/English/Hinglish) and OpenCV keyframe extraction.
+- **Milestone 4C / 5:** Multimodal speech-to-visual alignment and structured recipe synthesis with Strands Agents, plus SQS/Lambda/ECS Fargate workers, Amplify, and Cognito authentication.

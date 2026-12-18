@@ -1,3 +1,5 @@
+import { AuthenticationRequiredError } from "./authToken.ts";
+
 export interface HealthResponse {
   status: string;
   message: string;
@@ -31,6 +33,19 @@ export function extractFastApiErrorMessage(body: unknown, fallback: string): str
   }
 
   return fallback;
+}
+
+export function buildFastApiHttpError(
+  status: number,
+  body: unknown,
+  fallback: string
+): Error {
+  if (status === 401) {
+    return new AuthenticationRequiredError(
+      "Your session expired or is unauthorized. Please sign in again."
+    );
+  }
+  return new Error(extractFastApiErrorMessage(body, fallback));
 }
 
 export async function fetchBackendHealth(signal?: AbortSignal): Promise<HealthResponse> {

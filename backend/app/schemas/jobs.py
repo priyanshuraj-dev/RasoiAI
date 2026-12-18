@@ -23,6 +23,7 @@ class JobStatus(str, Enum):
     PROCESSING = "processing"
     COMPLETED = "completed"
     FAILED = "failed"
+    DELETED = "deleted"
 
 
 ALLOWED_STATUS_TRANSITIONS: dict[JobStatus, set[JobStatus]] = {
@@ -31,6 +32,7 @@ ALLOWED_STATUS_TRANSITIONS: dict[JobStatus, set[JobStatus]] = {
     JobStatus.PROCESSING: {JobStatus.COMPLETED, JobStatus.FAILED},
     JobStatus.COMPLETED: set(),
     JobStatus.FAILED: set(),
+    JobStatus.DELETED: set(),
 }
 
 STAGE_FOR_STATUS: dict[JobStatus, str] = {
@@ -39,6 +41,7 @@ STAGE_FOR_STATUS: dict[JobStatus, str] = {
     JobStatus.PROCESSING: "processing",
     JobStatus.COMPLETED: "completed",
     JobStatus.FAILED: "failed",
+    JobStatus.DELETED: "deleted",
 }
 
 
@@ -52,6 +55,8 @@ def get_video_extension(filename: str) -> str:
 
 class CreateJobRequest(BaseModel):
     """Request payload to register an uploaded video as a DynamoDB processing job."""
+
+    model_config = ConfigDict(extra="forbid")
 
     filename: str = Field(..., min_length=1, max_length=255)
     s3_object_key: str = Field(..., min_length=1, max_length=512)
@@ -97,16 +102,89 @@ class JobStatusUpdateRequest(BaseModel):
     status: JobStatus
 
 
+class ProcessJobRequest(BaseModel):
+    """Optional configuration payload when starting end-to-end pipeline processing."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    recipe_title: str | None = Field(default=None, max_length=200)
+
+    @field_validator("recipe_title")
+    @classmethod
+    def normalize_recipe_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class VideoMetadata(BaseModel):
+    """Technical metadata extracted from the source cooking video via FFprobe."""
+
+    duration: float | None = None
+    width: int | None = None
+    height: int | None = None
+    frame_rate: float | None = None
+    video_codec: str | None = None
+    audio_codec: str | None = None
+    has_audio: bool
+
+
 class JobResponse(BaseModel):
     """Persistent video processing job representation."""
 
     job_id: str
+    user_id: str | None = None
     filename: str
     s3_object_key: str
     status: JobStatus
     current_stage: str
     created_at: str
     updated_at: str
+    audio_s3_key: str | None = None
+    metadata_s3_key: str | None = None
+    recipe_s3_key: str | None = None
+    artifacts: dict[str, str] | None = None
+    video_metadata: VideoMetadata | None = None
     transcript: dict[str, Any] | None = None
     recipe: dict[str, Any] | None = None
     error_message: str | None = None
+    completed_at: str | None = None
+    failed_at: str | None = None
+    deleted_at: str | None = None
+    s3_cleanup_status: str | None = None
+
+
+class RecipeHistoryItem(BaseModel):
+    """Compact user-owned recipe entry returned by GET /api/recipes."""
+
+    job_id: str
+    recipe_title: str
+    filename: str
+    verification_status: str | None = None
+    ingredient_count: int | None = None
+    intermediate_mixture_count: int | None = None
+    step_count: int | None = None
+    recipe_s3_key: str
+    created_at: str
+    completed_at: str | None = None
+    updated_at: str
+
+
+class RecipeHistoryResponse(BaseModel):
+    """Paginated list of completed recipes belonging to the authenticated user."""
+
+    items: list[RecipeHistoryItem]
+    next_cursor: str | None = None
+    total_returned: int
+    evaluated_count: int
+
+
+class RecipeDeleteResponse(BaseModel):
+    """Confirmation returned after deleting a completed recipe and cleaning up S3 artifacts."""
+
+    job_id: str
+    status: str
+    deleted_at: str
+    s3_cleanup_status: str
+    deleted_s3_objects: int

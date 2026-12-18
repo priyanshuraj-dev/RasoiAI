@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { BackendStatusPill } from "./BackendStatusPill";
 import { AndaazLogoSvg } from "./winter/WinterIcons";
 
@@ -7,7 +8,7 @@ export function Footer() {
       <div className="rasoi-shelf w-full" aria-hidden="true" />
       <div className="mx-auto max-w-[1160px] px-6 pt-[34px] pb-11">
         <div className="flex flex-wrap items-center justify-between gap-5">
-          <a href="#top" className="flex items-center gap-3 no-underline">
+          <Link href="/" className="flex items-center gap-3 no-underline">
             <AndaazLogoSvg className="h-11 w-11 shrink-0" />
             <span>
               <b className="block font-[family-name:var(--font-display)] text-[24px] leading-[1.1] font-normal text-[#1f3a5f]">
@@ -17,33 +18,39 @@ export function Footer() {
                 From memories to recipes &middot; Cozy Winter Rasoi
               </small>
             </span>
-          </a>
+          </Link>
 
           <nav aria-label="Footer" className="flex flex-wrap items-center gap-6">
-            <a
-              href="#upload"
+            <Link
+              href="/#upload"
               className="text-[16px] font-medium text-[#1f3a5f] no-underline hover:text-[#d6322e]"
             >
               Upload studio
-            </a>
-            <a
-              href="#how"
+            </Link>
+            <Link
+              href="/recipes"
+              className="text-[16px] font-medium text-[#1f3a5f] no-underline hover:text-[#d6322e]"
+            >
+              My Recipes
+            </Link>
+            <Link
+              href="/#how"
               className="text-[16px] font-medium text-[#1f3a5f] no-underline hover:text-[#d6322e]"
             >
               How it works
-            </a>
-            <a
-              href="#sample"
+            </Link>
+            <Link
+              href="/#sample"
               className="text-[16px] font-medium text-[#1f3a5f] no-underline hover:text-[#d6322e]"
             >
               Sample recipe
-            </a>
-            <a
-              href="#why"
+            </Link>
+            <Link
+              href="/#why"
               className="text-[16px] font-medium text-[#1f3a5f] no-underline hover:text-[#d6322e]"
             >
               Why Andaaz Se
-            </a>
+            </Link>
           </nav>
         </div>
 

@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi.testclient import TestClient
 
+from app.core.auth import AuthenticatedUser, get_current_user
 from app.core.config import Settings
 from app.main import app
 from app.services.s3_service import S3Service, get_s3_service
@@ -44,6 +45,10 @@ def build_client_with_mock_s3(
     service = S3Service(
         app_settings=make_test_settings(**setting_overrides),
         client=s3_client,
+    )
+    app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+        sub="test-user-sub",
+        client_id="4dtkpvf7ltrs48clneqhq0kljq",
     )
     app.dependency_overrides[get_s3_service] = lambda: service
     return TestClient(app), s3_client

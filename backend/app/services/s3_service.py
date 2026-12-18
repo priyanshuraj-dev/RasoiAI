@@ -1,6 +1,9 @@
+import json
 import logging
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 import boto3
 from botocore.client import BaseClient
@@ -27,6 +30,14 @@ class S3ObjectNotFoundError(Exception):
 
 class S3ObjectAccessError(Exception):
     """Raised when a referenced S3 object cannot be verified or accessed."""
+
+
+class S3UploadError(Exception):
+    """Raised when uploading a processed artifact to S3 fails."""
+
+
+class S3DeleteError(Exception):
+    """Raised when deleting S3 objects fails or returns partial errors."""
 
 
 @dataclass(frozen=True)
@@ -201,6 +212,230 @@ class S3Service:
             content_length=content_length,
             content_type=head.get("ContentType"),
         )
+
+    def download_file(self, object_key: str, destination_path: Path) -> None:
+        """Download an S3 object to a temporary local path without exposing credentials."""
+        self._validate_configuration()
+
+        try:
+            client = self._get_client()
+            client.download_file(
+                Bucket=self._settings.s3_bucket_name.strip(),
+                Key=object_key,
+                Filename=str(destination_path),
+            )
+        except S3ConfigurationError:
+            raise
+        except ClientError as exc:
+            error_info = exc.response.get("Error", {}) if hasattr(exc, "response") else {}
+            error_code = str(error_info.get("Code", ""))
+            status_code = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+
+            if error_code in {"404", "NoSuchKey", "NotFound"} or status_code == 404:
+                raise S3ObjectNotFoundError(
+                    "Source video was not found in S3 storage."
+                ) from exc
+
+            logger.warning("S3 download_file failed (%s).", error_code or type(exc).__name__)
+            raise S3ObjectAccessError(
+                "Unable to download the source video from S3 storage."
+            ) from exc
+        except BotoCoreError as exc:
+            logger.warning("S3 download_file connection failure (%s).", type(exc).__name__)
+            raise S3ObjectAccessError(
+                "Unable to download the source video from S3 storage."
+            ) from exc
+        except Exception as exc:
+            logger.warning("Unexpected S3 download_file failure (%s).", type(exc).__name__)
+            raise S3ObjectAccessError(
+                "Unable to download the source video from S3 storage."
+            ) from exc
+
+    def read_json(self, object_key: str) -> dict[str, Any]:
+        """Download and parse a private JSON artifact from S3 without exposing credentials."""
+        self._validate_configuration()
+
+        try:
+            client = self._get_client()
+            response = client.get_object(
+                Bucket=self._settings.s3_bucket_name.strip(),
+                Key=object_key,
+            )
+            body = response["Body"].read()
+            parsed = json.loads(body.decode("utf-8"))
+        except S3ConfigurationError:
+            raise
+        except ClientError as exc:
+            error_info = exc.response.get("Error", {}) if hasattr(exc, "response") else {}
+            error_code = str(error_info.get("Code", ""))
+            status_code = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if error_code in {"404", "NoSuchKey", "NotFound"} or status_code == 404:
+                raise S3ObjectNotFoundError(
+                    "Requested artifact was not found in S3 storage."
+                ) from exc
+            logger.warning("S3 get_object failed (%s).", error_code or type(exc).__name__)
+            raise S3ObjectAccessError(
+                "Unable to read the requested artifact from S3 storage."
+            ) from exc
+        except (BotoCoreError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            logger.warning("S3 read_json failure (%s).", type(exc).__name__)
+            raise S3ObjectAccessError(
+                "Unable to parse the requested JSON artifact from S3 storage."
+            ) from exc
+        except Exception as exc:
+            logger.warning("Unexpected S3 read_json failure (%s).", type(exc).__name__)
+            raise S3ObjectAccessError(
+                "Unable to read the requested artifact from S3 storage."
+            ) from exc
+
+        if not isinstance(parsed, dict):
+            raise S3ObjectAccessError("Requested JSON artifact must be a JSON object.")
+        return parsed
+
+    def upload_file(self, source_path: Path, object_key: str, content_type: str) -> None:
+        """Upload a local artifact privately to S3 without public-read ACLs."""
+        self._validate_configuration()
+
+        try:
+            client = self._get_client()
+            client.upload_file(
+                Filename=str(source_path),
+                Bucket=self._settings.s3_bucket_name.strip(),
+                Key=object_key,
+                ExtraArgs={"ContentType": content_type},
+            )
+        except S3ConfigurationError:
+            raise
+        except (BotoCoreError, ClientError) as exc:
+            logger.warning("S3 upload_file failed (%s).", type(exc).__name__)
+            raise S3UploadError(
+                "Unable to upload processed artifact to S3 storage."
+            ) from exc
+        except Exception as exc:
+            logger.warning("Unexpected S3 upload_file failure (%s).", type(exc).__name__)
+            raise S3UploadError(
+                "Unable to upload processed artifact to S3 storage."
+            ) from exc
+
+    def upload_json(self, payload: dict[str, Any], object_key: str) -> None:
+        """Serialize and upload a JSON artifact privately to S3."""
+        self._validate_configuration()
+        body = json.dumps(payload, indent=2).encode("utf-8")
+
+        try:
+            client = self._get_client()
+            client.put_object(
+                Bucket=self._settings.s3_bucket_name.strip(),
+                Key=object_key,
+                Body=body,
+                ContentType="application/json",
+            )
+        except S3ConfigurationError:
+            raise
+        except (BotoCoreError, ClientError) as exc:
+            logger.warning("S3 upload_json failed (%s).", type(exc).__name__)
+            raise S3UploadError(
+                "Unable to upload processed metadata to S3 storage."
+            ) from exc
+        except Exception as exc:
+            logger.warning("Unexpected S3 upload_json failure (%s).", type(exc).__name__)
+            raise S3UploadError(
+                "Unable to upload processed metadata to S3 storage."
+            ) from exc
+
+    def list_object_keys_with_prefix(self, prefix: str) -> list[str]:
+        """List all S3 object keys under a validated prefix without exposing credentials."""
+        self._validate_configuration()
+        cleaned_prefix = prefix.strip()
+        if not cleaned_prefix or not cleaned_prefix.startswith("processed/"):
+            raise ValueError("S3 listing prefix must be within 'processed/'.")
+
+        bucket = self._settings.s3_bucket_name.strip()
+        keys: list[str] = []
+        continuation_token: str | None = None
+
+        try:
+            client = self._get_client()
+            while True:
+                list_kwargs: dict[str, Any] = {
+                    "Bucket": bucket,
+                    "Prefix": cleaned_prefix,
+                }
+                if continuation_token:
+                    list_kwargs["ContinuationToken"] = continuation_token
+                response = client.list_objects_v2(**list_kwargs)
+                for obj in response.get("Contents", []) or []:
+                    key = obj.get("Key")
+                    if isinstance(key, str) and key.strip():
+                        keys.append(key.strip())
+                if not response.get("IsTruncated"):
+                    break
+                continuation_token = response.get("NextContinuationToken")
+                if not continuation_token:
+                    break
+        except S3ConfigurationError:
+            raise
+        except (BotoCoreError, ClientError) as exc:
+            logger.warning("S3 list_objects_v2 failed (%s).", type(exc).__name__)
+            raise S3DeleteError(
+                "Unable to enumerate stored recipe artifacts for deletion."
+            ) from exc
+        except Exception as exc:
+            logger.warning("Unexpected S3 list_objects_v2 failure (%s).", type(exc).__name__)
+            raise S3DeleteError(
+                "Unable to enumerate stored recipe artifacts for deletion."
+            ) from exc
+
+        return keys
+
+    def delete_objects(self, object_keys: list[str]) -> int:
+        """Delete S3 object keys idempotently in batches; raise S3DeleteError on any failure."""
+        self._validate_configuration()
+        unique_keys = list(
+            dict.fromkeys(
+                key.strip()
+                for key in object_keys
+                if isinstance(key, str) and key.strip()
+            )
+        )
+        if not unique_keys:
+            return 0
+
+        bucket = self._settings.s3_bucket_name.strip()
+        deleted_count = 0
+
+        try:
+            client = self._get_client()
+            for start in range(0, len(unique_keys), 1000):
+                batch = unique_keys[start : start + 1000]
+                response = client.delete_objects(
+                    Bucket=bucket,
+                    Delete={
+                        "Objects": [{"Key": key} for key in batch],
+                        "Quiet": True,
+                    },
+                )
+                errors = response.get("Errors") or []
+                if errors:
+                    logger.warning("S3 delete_objects returned %s error(s).", len(errors))
+                    raise S3DeleteError(
+                        "Unable to delete all stored recipe files right now. Please retry deletion."
+                    )
+                deleted_count += len(batch)
+        except (S3ConfigurationError, S3DeleteError):
+            raise
+        except (BotoCoreError, ClientError) as exc:
+            logger.warning("S3 delete_objects failed (%s).", type(exc).__name__)
+            raise S3DeleteError(
+                "Unable to delete stored recipe files right now. Please retry deletion."
+            ) from exc
+        except Exception as exc:
+            logger.warning("Unexpected S3 delete_objects failure (%s).", type(exc).__name__)
+            raise S3DeleteError(
+                "Unable to delete stored recipe files right now. Please retry deletion."
+            ) from exc
+
+        return deleted_count
 
 
 def get_s3_service() -> S3Service:

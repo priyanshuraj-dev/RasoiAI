@@ -7,9 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --experimental-strip-types --test src/lib/videoValidation.test.ts src/lib/s3Upload.test.ts src/lib/jobsApi.test.ts"
+    "test": "node --experimental-strip-types --test src/lib/amplifyConfig.test.ts src/lib/authToken.test.ts src/lib/recipesApi.test.ts src/lib/videoValidation.test.ts src/lib/s3Upload.test.ts src/lib/jobsApi.test.ts"
   },
   "dependencies": {
+    "aws-amplify": "^6.22.3",
     "framer-motion": "^15.0.3",
     "next": "^15.3.0",
     "react": "^19.0.0",

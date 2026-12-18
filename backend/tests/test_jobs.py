@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi.testclient import TestClient
 
+from app.core.auth import AuthenticatedUser, get_current_user
 from app.core.config import Settings
 from app.main import app
 from app.services.dynamodb_service import DynamoDBService, get_dynamodb_service
@@ -44,6 +45,10 @@ def build_clients(
     mock_table = dynamo_table or MagicMock()
     test_settings = make_test_settings(**setting_overrides)
 
+    app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+        sub="test-user-sub",
+        client_id="4dtkpvf7ltrs48clneqhq0kljq",
+    )
     app.dependency_overrides[get_s3_service] = lambda: S3Service(
         app_settings=test_settings,
         client=mock_s3,
@@ -88,6 +93,7 @@ def test_create_job_verifies_s3_object_and_saves_in_dynamodb() -> None:
     put_kwargs = mock_table.put_item.call_args.kwargs
     assert put_kwargs["ConditionExpression"] == "attribute_not_exists(job_id)"
     assert put_kwargs["Item"]["job_id"] == data["job_id"]
+    assert put_kwargs["Item"]["user_id"] == "test-user-sub"
     assert put_kwargs["Item"]["status"] == "uploaded"
 
 
@@ -188,6 +194,7 @@ def test_get_job_returns_item_without_scan_and_404_when_missing() -> None:
     job_id = "999e4567-e89b-12d3-a456-426614174111"
     stored_item = {
         "job_id": job_id,
+        "user_id": "test-user-sub",
         "filename": "gajar-halwa.mp4",
         "s3_object_key": VALID_UPLOAD_KEY,
         "status": "uploaded",
@@ -217,6 +224,7 @@ def test_update_job_status_valid_and_invalid_transitions() -> None:
     job_id = "999e4567-e89b-12d3-a456-426614174222"
     base_item = {
         "job_id": job_id,
+        "user_id": "test-user-sub",
         "filename": "gajar-halwa.mp4",
         "s3_object_key": VALID_UPLOAD_KEY,
         "status": "uploaded",
@@ -245,8 +253,12 @@ def test_update_job_status_valid_and_invalid_transitions() -> None:
     assert ok_resp.json()["updated_at"] == "2026-12-17T13:05:00Z"
 
     update_kwargs = mock_table.update_item.call_args.kwargs
-    assert update_kwargs["ConditionExpression"] == "attribute_exists(job_id) AND #status = :expected_status"
+    assert (
+        update_kwargs["ConditionExpression"]
+        == "attribute_exists(job_id) AND #status = :expected_status AND user_id = :expected_user_id"
+    )
     assert update_kwargs["ExpressionAttributeValues"][":expected_status"] == "uploaded"
+    assert update_kwargs["ExpressionAttributeValues"][":expected_user_id"] == "test-user-sub"
 
     # Invalid transition: uploaded -> completed directly
     mock_table.update_item.reset_mock()

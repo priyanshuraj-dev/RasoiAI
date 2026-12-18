@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { AuthenticationRequiredError } from "./authToken.ts";
 import {
   PresignedUrlExpiredError,
   requestPresignedUploadUrl,
@@ -7,6 +8,8 @@ import {
   uploadVideoDirectToS3,
   type UploadProgressInfo,
 } from "./s3Upload.ts";
+
+const mockTokenProvider = async () => "mock-cognito-access-token";
 
 class MockXmlHttpRequest {
   method = "";
@@ -83,11 +86,15 @@ test("requestPresignedUploadUrl posts metadata and extracts backend error messag
 
   const payload = await requestPresignedUploadUrl(
     { filename: "halwa.mp4", content_type: "video/mp4", file_size: 2048 },
-    { fetchFn: okFetch }
+    { fetchFn: okFetch, getToken: mockTokenProvider }
   );
 
   assert.equal(capturedUrl, "http://localhost:8000/api/upload/presigned-url");
   assert.equal(capturedInit?.method, "POST");
+  assert.equal(
+    (capturedInit?.headers as Record<string, string>)?.Authorization,
+    "Bearer mock-cognito-access-token"
+  );
   assert.equal(
     capturedInit?.body,
     JSON.stringify({ filename: "halwa.mp4", content_type: "video/mp4", file_size: 2048 })
@@ -104,9 +111,24 @@ test("requestPresignedUploadUrl posts metadata and extracts backend error messag
     () =>
       requestPresignedUploadUrl(
         { filename: "halwa.mp4", content_type: "video/mp4", file_size: 2048 },
-        { fetchFn: errorFetch }
+        { fetchFn: errorFetch, getToken: mockTokenProvider }
       ),
     /Storage unavailable/
+  );
+
+  const unauthFetch: typeof fetch = async () =>
+    new Response(JSON.stringify({ detail: "Unauthorized" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+
+  await assert.rejects(
+    () =>
+      requestPresignedUploadUrl(
+        { filename: "halwa.mp4", content_type: "video/mp4", file_size: 2048 },
+        { fetchFn: unauthFetch, getToken: mockTokenProvider }
+      ),
+    AuthenticationRequiredError
   );
 });
 
@@ -116,19 +138,23 @@ test("uploadVideoDirectToS3 sends raw File via PUT with required headers and tra
   const phases: string[] = [];
   const progressEvents: UploadProgressInfo[] = [];
 
-  const mockFetch: typeof fetch = async () =>
-    new Response(
+  let backendAuthHeader: string | undefined;
+  const mockFetch: typeof fetch = async (_input, init) => {
+    backendAuthHeader = (init?.headers as Record<string, string>)?.Authorization;
+    return new Response(
       JSON.stringify({
         upload_url: "https://andaaz-se-bucket.s3.ap-south-1.amazonaws.com/uploads/abc/tadka.mp4?X-Amz-Signature=123",
         object_key: "uploads/abc/tadka.mp4",
         required_headers: {
           "Content-Type": "video/mp4",
           "x-amz-acl": "public-read",
+          Authorization: "Bearer should-never-reach-s3",
         },
         expires_in: 300,
       }),
       { status: 200, headers: { "Content-Type": "application/json" } }
     );
+  };
 
   const uploadPromise = uploadVideoDirectToS3({
     file,
@@ -137,15 +163,18 @@ test("uploadVideoDirectToS3 sends raw File via PUT with required headers and tra
     onPhaseChange: (phase) => phases.push(phase),
     onProgress: (progress) => progressEvents.push(progress),
     fetchFn: mockFetch,
+    getToken: mockTokenProvider,
     createXhr: () => mockXhr as unknown as XMLHttpRequest,
   });
 
   // Allow presigned fetch promise microtask to settle and open XHR.
   await new Promise((resolve) => setTimeout(resolve, 10));
 
+  assert.equal(backendAuthHeader, "Bearer mock-cognito-access-token");
   assert.equal(mockXhr.method, "PUT");
   assert.match(mockXhr.url, /^https:\/\/andaaz-se-bucket\.s3\.ap-south-1\.amazonaws\.com\//);
   assert.deepEqual(mockXhr.headers, { "Content-Type": "video/mp4" });
+  assert.equal("Authorization" in mockXhr.headers, false);
   assert.equal(mockXhr.sentBody, file);
 
   mockXhr.emitProgress(5, 10);
@@ -182,6 +211,7 @@ test("uploadVideoDirectToS3 surfaces expired presigned URLs, network errors, and
     filename: "chai.webm",
     contentType: "video/webm",
     fetchFn: mockFetch,
+    getToken: mockTokenProvider,
     createXhr: () => expiredXhr as unknown as XMLHttpRequest,
   });
   await new Promise((resolve) => setTimeout(resolve, 10));
@@ -198,6 +228,7 @@ test("uploadVideoDirectToS3 surfaces expired presigned URLs, network errors, and
     filename: "chai.webm",
     contentType: "video/webm",
     fetchFn: mockFetch,
+    getToken: mockTokenProvider,
     createXhr: () => networkXhr as unknown as XMLHttpRequest,
   });
   await new Promise((resolve) => setTimeout(resolve, 10));
@@ -213,6 +244,7 @@ test("uploadVideoDirectToS3 surfaces expired presigned URLs, network errors, and
     contentType: "video/webm",
     signal: controller.signal,
     fetchFn: mockFetch,
+    getToken: mockTokenProvider,
     createXhr: () => cancelXhr as unknown as XMLHttpRequest,
   });
   await new Promise((resolve) => setTimeout(resolve, 10));

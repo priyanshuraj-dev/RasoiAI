@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { AuthenticationRequiredError } from "@/lib/authToken";
 import {
   createProcessingJob,
   fetchJobRecipe,
@@ -25,6 +26,7 @@ import {
   VIDEO_INPUT_ACCEPT,
   type SelectedVideoPreview,
 } from "@/lib/videoValidation";
+import { useAuth } from "./auth/AuthProvider";
 import { AlertCircleIcon, CheckCircleIcon, RefreshIcon } from "./Icons";
 import StructuredRecipeDisplay from "./recipe/StructuredRecipeDisplay";
 import { VideoDropzone } from "./upload/VideoDropzone";
@@ -71,6 +73,17 @@ function formatStageLabel(stageKey: string): string {
 }
 
 export function UploadShowcase() {
+  const {
+    status: authStatus,
+    user: authUser,
+    isConfigured: isAuthConfigured,
+    authError,
+    login,
+    signup,
+    markSessionExpired,
+  } = useAuth();
+  const isAuthenticated = authStatus === "authenticated";
+
   const inputRef = useRef<HTMLInputElement | null>(null);
   const activeUrlRef = useRef<string | null>(null);
   const probeControllerRef = useRef<AbortController | null>(null);
@@ -146,6 +159,10 @@ export function UploadShowcase() {
         if (error instanceof DOMException && error.name === "AbortError") {
           return;
         }
+        if (error instanceof AuthenticationRequiredError) {
+          markSessionExpired(error.message);
+          return;
+        }
         const message =
           error instanceof Error && error.message
             ? error.message
@@ -157,7 +174,7 @@ export function UploadShowcase() {
         }
       }
     },
-    []
+    [markSessionExpired]
   );
 
   const activeJobId = createdJob?.job_id ?? null;
@@ -199,6 +216,10 @@ export function UploadShowcase() {
           ) {
             return;
           }
+          if (error instanceof AuthenticationRequiredError) {
+            markSessionExpired(error.message);
+            return;
+          }
           const message =
             error instanceof Error && error.message
               ? error.message
@@ -218,7 +239,7 @@ export function UploadShowcase() {
       }
       activeController.abort();
     };
-  }, [activeJobId, activeJobStatus]);
+  }, [activeJobId, activeJobStatus, markSessionExpired]);
 
   // Fetch final structured recipe automatically when the job finishes
   useEffect(() => {
@@ -253,7 +274,7 @@ export function UploadShowcase() {
   }, [revokeActiveUrl]);
 
   const openFilePicker = () => {
-    if (isBusy) return;
+    if (!isAuthenticated || isBusy) return;
     inputRef.current?.click();
   };
 
@@ -279,7 +300,7 @@ export function UploadShowcase() {
 
   const handleFileSelection = async (file: File | undefined) => {
     resetFileInput();
-    if (!file || isBusy) return;
+    if (!isAuthenticated || !file || isBusy) return;
 
     probeControllerRef.current?.abort();
     probeControllerRef.current = null;
@@ -378,6 +399,11 @@ export function UploadShowcase() {
         setJobState("idle");
         return;
       }
+      if (error instanceof AuthenticationRequiredError) {
+        setJobState("error");
+        markSessionExpired(error.message);
+        return;
+      }
       const message =
         error instanceof Error && error.message
           ? error.message
@@ -393,7 +419,12 @@ export function UploadShowcase() {
   };
 
   const handleStartUpload = async () => {
-    if (!selectedVideo || uploadInProgressRef.current || uploadPhase === "success") {
+    if (
+      !isAuthenticated ||
+      !selectedVideo ||
+      uploadInProgressRef.current ||
+      uploadPhase === "success"
+    ) {
       return;
     }
 
@@ -430,6 +461,10 @@ export function UploadShowcase() {
       if (error instanceof UploadCancelledError) {
         setUploadPhase("cancelled");
         setUploadProgress(INITIAL_PROGRESS);
+      } else if (error instanceof AuthenticationRequiredError) {
+        setUploadError(error.message);
+        setUploadPhase("error");
+        markSessionExpired(error.message);
       } else {
         const message =
           error instanceof Error && error.message
@@ -466,6 +501,10 @@ export function UploadShowcase() {
       const latest = await fetchProcessingJob(createdJob.job_id);
       setCreatedJob(latest);
     } catch (error) {
+      if (error instanceof AuthenticationRequiredError) {
+        markSessionExpired(error.message);
+        return;
+      }
       const message =
         error instanceof Error && error.message
           ? error.message
@@ -494,6 +533,10 @@ export function UploadShowcase() {
       setCreatedJob(updated);
       setJobState("registered");
     } catch (error) {
+      if (error instanceof AuthenticationRequiredError) {
+        markSessionExpired(error.message);
+        return;
+      }
       const message =
         error instanceof Error && error.message
           ? error.message
@@ -536,6 +579,11 @@ export function UploadShowcase() {
       });
       setCreatedJob(startedJob);
     } catch (error) {
+      if (error instanceof AuthenticationRequiredError) {
+        setJobState("error");
+        markSessionExpired(error.message);
+        return;
+      }
       const message =
         error instanceof Error && error.message
           ? error.message
@@ -565,7 +613,113 @@ export function UploadShowcase() {
       </p>
 
       <div className="mx-auto mt-[30px] max-w-[860px] rounded-[26px] border-[3px] border-[#1f3a5f] bg-[#f4f9fd] p-[26px] text-left">
-        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-4">
+        {authStatus === "loading" ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-[20px] border-[3px] border-dashed border-[#bcd7ee] bg-white px-5 py-12 text-center"
+          >
+            <div className="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-[18px] bg-[#e6f1fa]">
+              <span
+                className="h-7 w-7 animate-spin rounded-full border-[3px] border-[#1f3a5f] border-t-[#d6322e]"
+                aria-hidden="true"
+              />
+            </div>
+            <h3 className="font-[family-name:var(--font-display)] text-[22px] font-normal text-[#1f3a5f]">
+              Checking your kitchen session...
+            </h3>
+            <p className="mt-1 text-[16px] text-[#5a6f86]">
+              Verifying Amazon Cognito authentication before enabling video uploads.
+            </p>
+          </div>
+        ) : !isAuthenticated ? (
+          <div>
+            <div className="rounded-[20px] border-[3px] border-dashed border-[#bcd7ee] bg-white px-6 py-10 text-center">
+              <div className="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-[18px] bg-[#e6f1fa] text-[#d6322e]">
+                <svg
+                  width="30"
+                  height="30"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="4" y="11" width="16" height="10" rx="2" />
+                  <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                </svg>
+              </div>
+              <h3 className="font-[family-name:var(--font-display)] text-[24px] font-normal text-[#1f3a5f]">
+                Sign in to upload a cooking video
+              </h3>
+              <p className="mx-auto mt-1.5 max-w-[52ch] text-[16px] text-[#5a6f86]">
+                Sign in or create an account with Amazon Cognito to preview clips, upload directly
+                to storage, and extract structured recipes.
+              </p>
+
+              {authError && (
+                <div
+                  role="alert"
+                  className="mx-auto mt-4 max-w-lg rounded-xl border-2 border-[#d6322e]/30 bg-[#fdeceb] px-4 py-2.5 text-[14px] text-[#d6322e]"
+                >
+                  {authError}
+                </div>
+              )}
+
+              <div className="mt-5 flex flex-wrap justify-center gap-3">
+                <button
+                  type="button"
+                  disabled={!isAuthConfigured}
+                  onClick={() => {
+                    void login();
+                  }}
+                  className="cursor-pointer rounded-full border-2 border-[#d6322e] bg-[#d6322e] px-6 py-2.5 text-[16px] font-semibold text-white transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  Sign in with Cognito
+                </button>
+                <button
+                  type="button"
+                  disabled={!isAuthConfigured}
+                  onClick={() => {
+                    void signup();
+                  }}
+                  className="cursor-pointer rounded-full border-2 border-[#1f3a5f] bg-white px-6 py-2.5 text-[16px] font-semibold text-[#1f3a5f] transition-colors hover:bg-[#e6f1fa] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  Create account
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-[18px] flex flex-wrap items-center justify-between gap-4 border-t-2 border-[#bcd7ee] pt-4 text-[15px] text-[#2d3f55]">
+              <span>
+                <b className="text-[#1f3a5f]">Sign-in required:</b> Authenticate above to unlock
+                direct S3 video upload and recipe extraction.
+              </span>
+              <button
+                type="button"
+                disabled
+                className="cursor-not-allowed rounded-full border-2 border-[#1f3a5f] bg-[#1f3a5f] px-[22px] py-2.5 text-[16px] font-semibold text-white opacity-40"
+              >
+                Upload Video
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {authUser?.email && (
+              <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#bcd7ee] bg-white px-3.5 py-2 text-[14px] text-[#2d3f55]">
+                <span>
+                  Signed in as <b className="text-[#1f3a5f]">{authUser.email}</b>
+                </span>
+                <span className="font-[family-name:var(--font-mono)] text-[12px] text-[#5b8c5a]">
+                  Session active
+                </span>
+              </div>
+            )}
+
+            <div className="mb-3.5 flex flex-wrap items-center justify-between gap-4">
           <label className="font-semibold text-[#1f3a5f]">Spoken language in video</label>
           <div
             role="group"
@@ -1070,9 +1224,11 @@ export function UploadShowcase() {
             )}
           </div>
         </div>
+          </>
+        )}
       </div>
 
-      {isLoadingRecipe && !recipe && (
+      {isAuthenticated && isLoadingRecipe && !recipe && (
         <div
           role="status"
           aria-live="polite"
@@ -1086,7 +1242,7 @@ export function UploadShowcase() {
         </div>
       )}
 
-      {recipeError && createdJob?.status === "completed" && (
+      {isAuthenticated && recipeError && createdJob?.status === "completed" && (
         <div
           role="alert"
           className="mx-auto mt-6 flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-terracotta/30 bg-carrot/10 px-5 py-4 text-xs text-terracotta sm:text-sm"
@@ -1104,7 +1260,7 @@ export function UploadShowcase() {
         </div>
       )}
 
-      {recipe && (
+      {isAuthenticated && recipe && (
         <div className="mx-auto max-w-4xl">
           <StructuredRecipeDisplay recipe={recipe} />
         </div>
